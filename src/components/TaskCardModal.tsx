@@ -33,7 +33,7 @@ interface TaskCardModalProps {
   canAvvaSwap: boolean;
   onAvvaSwap: () => void;
   onAnswerResult: (passed: boolean) => void;
-  onClaimMedicine: (med: MedicineId) => void;
+  onClaimMedicine: (med: MedicineId, replaceSlotIndex?: number) => void;
   onClaimHeal: (patient: PatientDef, useFreeAybolit: boolean, wildcardMed?: MedicineId) => void;
   onClaimClue: () => void;
   onClaimCell3Heal: () => void;
@@ -71,6 +71,7 @@ export function TaskCardModal({
   const [timeLeft, setTimeLeft] = useState(card.timerSeconds || 15);
   const [timerRunning, setTimerRunning] = useState(false);
   const [lionWildcardMed, setLionWildcardMed] = useState<MedicineId | null>(null);
+  const [pendingReplaceMed, setPendingReplaceMed] = useState<MedicineId | null>(null);
 
   // Reset puzzle inputs when card swaps (e.g. Avva swaps card)
   useEffect(() => {
@@ -81,6 +82,7 @@ export function TaskCardModal({
     setErrorChecks({});
     setTimeLeft(card.timerSeconds || 15);
     setTimerRunning(false);
+    setPendingReplaceMed(null);
   }, [card.id, card.timerSeconds]);
 
   useEffect(() => {
@@ -596,19 +598,27 @@ export function TaskCardModal({
 
             {task.passed && !task.rewardClaimed && (
               <div className="space-y-3">
-                {/* 1. Pick medicine into Satchel */}
+                {/* 1. Pick medicine into Satchel (with full-satchel replacement picker!) */}
                 <div className="rounded-2xl bg-[#FFFDF8] border border-[#C9AE83] p-3">
                   <p className="text-xs font-extrabold text-[#3B2A1A] mb-2 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[#D9A74A]" />
-                    Взять 1 лекарство в Саквояж ({state.satchel.length}/4):
+                    {satchelHasSpace
+                      ? `Взять 1 лекарство в Саквояж (${state.satchel.length}/4):`
+                      : 'Саквояж полон (4/4) — выберите новое лекарство для замены:'}
                   </p>
-                  {satchelHasSpace ? (
+                  {!pendingReplaceMed ? (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {MEDICINE_LIST.map((m) => (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => onClaimMedicine(m.id)}
+                          onClick={() => {
+                            if (satchelHasSpace) {
+                              onClaimMedicine(m.id);
+                            } else {
+                              setPendingReplaceMed(m.id);
+                            }
+                          }}
                           className="btn-secondary-craft rounded-xl py-2.5 px-2 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer"
                         >
                           <span className="text-xl">{m.emoji}</span>
@@ -617,9 +627,38 @@ export function TaskCardModal({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-[#6E553B]">
-                      Саквояж полон (4/4) — самое время вылечить пациента!
-                    </p>
+                    <div className="rounded-2xl bg-[#FDF3DF] border-2 border-[#D9A74A] p-3 space-y-2 animate-card-reveal">
+                      <p className="text-xs font-extrabold text-[#3B2A1A]">
+                        Саквояж полон — нажмите на любое лекарство, чтобы заменить его на{' '}
+                        <span className="whitespace-nowrap">
+                          {MEDICINES[pendingReplaceMed].emoji} {MEDICINES[pendingReplaceMed].name}
+                        </span>
+                        :
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {state.satchel.map((curMed, slotIdx) => (
+                          <button
+                            key={`${curMed}-${slotIdx}`}
+                            type="button"
+                            onClick={() => {
+                              onClaimMedicine(pendingReplaceMed, slotIdx);
+                              setPendingReplaceMed(null);
+                            }}
+                            className="btn-primary-craft rounded-xl py-2 px-2 text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+                          >
+                            <span className="text-xl">{MEDICINES[curMed].emoji}</span>
+                            <span className="leading-tight">Заменить</span>
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPendingReplaceMed(null)}
+                        className="text-xs font-bold text-[#8C5A32] underline cursor-pointer"
+                      >
+                        Выбрать другое
+                      </button>
+                    </div>
                   )}
                 </div>
 

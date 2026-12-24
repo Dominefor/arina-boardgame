@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TASK_DECK } from './data';
+import { getCheckpointChecklist, getSmartNavigatorHint } from './navigator';
 import {
   canCarryAllOnWater,
   createInitialGameState,
@@ -101,4 +102,40 @@ test('checkpoint locks block progression until conditions are met', () => {
   // Crocodile carries everyone on water cells 4..8
   assert.equal(canCarryAllOnWater('crocodile', 4, 5), true);
   assert.equal(canCarryAllOnWater('aybolit', 4, 5), false);
+});
+
+test('smart navigator hints and STOP checklists reflect live game progress', () => {
+  const state = createInitialGameState(
+    ['Аня', 'Боря', 'Вася'],
+    ['aybolit', 'karudo', 'crocodile'],
+    () => 0.1
+  );
+  // Locked pier at cell 4 mentions missing patients/meds
+  state.players[0].position = 4;
+  state.players[0].aybolitFreeHealUsed = true;
+  state.satchel = [];
+  const pierHint = getSmartNavigatorHint(state, state.players[0]);
+  assert.equal(pierHint.tone, 'warn');
+  assert.match(pierHint.text, /Не отплыть/);
+
+  const pierList = getCheckpointChecklist(state, 4);
+  assert.equal(pierList.unlocked, false);
+  assert.equal(pierList.items[0].ok, false);
+  assert.equal(pierList.items[1].ok, false);
+
+  // Unlock pier
+  state.healedPatientIds = state.homePatients.map((p) => p.id);
+  state.satchel = ['drops', 'bandage'];
+  assert.equal(getCheckpointChecklist(state, 4).unlocked, true);
+
+  // Locked finish at cell 16
+  state.players[0].position = 16;
+  const finishList = getCheckpointChecklist(state, 16);
+  assert.equal(finishList.unlocked, false);
+  assert.equal(finishList.items.some((i) => !i.ok), true);
+
+  // Key locked at cell 10
+  state.players[0].position = 10;
+  const keyHint = getSmartNavigatorHint(state, state.players[0]);
+  assert.match(keyHint.text, /ключ/i);
 });

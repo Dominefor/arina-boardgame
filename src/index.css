@@ -211,6 +211,128 @@ body {
   animation: confettiFall linear infinite;
 }
 
+/* Corrugated cardboard lid & rim texture */
+.cardboard-surface {
+  background-color: #b78d5d;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(92, 62, 32, 0.05) 0px,
+      rgba(92, 62, 32, 0.05) 2px,
+      transparent 2px,
+      transparent 7px
+    ),
+    radial-gradient(rgba(255, 240, 210, 0.12) 1px, transparent 0),
+    linear-gradient(180deg, #c69d6d 0%, #b08454 65%, #9b7144 100%);
+  background-size: 7px 100%, 16px 16px, 100% 100%;
+  border: 2.5px solid #6e4a27;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 238, 206, 0.35),
+    0 5px 14px rgba(59, 42, 26, 0.24);
+}
+
+/* Diorama subtle ambient motions */
+@keyframes chimneySmoke {
+  0% { transform: translate(0, 0) scale(0.75); opacity: 0.72; }
+  60% { transform: translate(7px, -16px) scale(1.18); opacity: 0.38; }
+  100% { transform: translate(14px, -28px) scale(1.45); opacity: 0; }
+}
+.diorama-smoke {
+  animation: chimneySmoke 3.4s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.diorama-smoke-delay {
+  animation-delay: 1.7s;
+}
+
+@keyframes waveDrift {
+  0%, 100% { transform: translateX(0px); }
+  50% { transform: translateX(8px); }
+}
+.diorama-wave {
+  animation: waveDrift 4.8s ease-in-out infinite;
+}
+.diorama-wave-alt {
+  animation: waveDrift 6.2s ease-in-out infinite reverse;
+}
+
+@keyframes boatBob {
+  0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+  50% { transform: translateY(-4px) rotate(1.5deg); }
+}
+.diorama-boat {
+  animation: boatBob 3.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+@keyframes monkeySwing {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+.diorama-monkey {
+  animation: monkeySwing 2.9s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+.diorama-monkey-alt {
+  animation: monkeySwing 3.3s ease-in-out infinite reverse;
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+
+@keyframes crocPeek {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+.diorama-croc {
+  animation: crocPeek 4.4s ease-in-out infinite;
+}
+
+@keyframes reachablePulse {
+  0%, 100% { opacity: 0.95; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(1.22); }
+}
+.diorama-pulse-ring {
+  animation: reachablePulse 1.25s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.diorama-token-group {
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Deep recessed cardboard suitcase inner frame */
+.suitcase-well {
+  box-shadow:
+    inset 0 10px 22px rgba(34, 20, 8, 0.55),
+    inset 0 -6px 14px rgba(34, 20, 8, 0.32),
+    inset 0 0 0 4px #7d532c,
+    inset 0 0 0 6px #4a2e14;
+}
+
+@keyframes arrowBob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+.diorama-arrow-bob {
+  animation: arrowBob 1.15s ease-in-out infinite;
+}
+
+@keyframes healReadyPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(47, 122, 73, 0.6), 0 3px 8px rgba(47, 122, 73, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(47, 122, 73, 0.12), 0 3px 10px rgba(47, 122, 73, 0.35);
+  }
+}
+.animate-heal-ready {
+  animation: healReadyPulse 1.45s ease-in-out infinite;
+}
+
 /* Smooth horizontal scrolling without ugly bar */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
@@ -225,13 +347,24 @@ body {
   .animate-shuffle,
   .animate-card-reveal,
   .animate-stamp,
-  .confetti-piece {
+  .confetti-piece,
+  .diorama-smoke,
+  .diorama-wave,
+  .diorama-wave-alt,
+  .diorama-boat,
+  .diorama-monkey,
+  .diorama-monkey-alt,
+  .diorama-croc,
+  .diorama-pulse-ring,
+  .diorama-arrow-bob,
+  .animate-heal-ready {
     animation: none !important;
   }
   .sewing-btn,
   .btn-primary-craft,
   .btn-secondary-craft,
-  .btn-emerald-craft {
+  .btn-emerald-craft,
+  .diorama-token-group {
     transition: none !important;
   }
 }

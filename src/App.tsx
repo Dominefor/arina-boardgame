@@ -2,13 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Gamepad2,
+  Music,
+  RotateCcw,
   ScrollText,
-  Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { BoardView } from './components/BoardView';
 import { SuitcaseEmblem } from './components/CraftIcons';
+import {
+  CheckpointChecklistModal,
+  StartCeremonyModal,
+  TurnTransitionToast,
+} from './components/GameCeremonyModals';
 import {
   BridgeMinigameModal,
   BumbaScoutModal,
@@ -24,6 +31,7 @@ import { ReferenceView, RulesView } from './components/ReferenceAndRules';
 import { SetupScreen } from './components/SetupScreen';
 import { TaskCardModal } from './components/TaskCardModal';
 import { DEFAULT_HERO_ORDER, HERO_MAP, HIDEOUTS, MEDICINES } from './game/data';
+import { getCheckpointChecklist } from './game/navigator';
 import {
   canCarryAllOnWater,
   clampTrouble,
@@ -61,6 +69,7 @@ import {
   type MischiefDef,
   type PatientDef,
 } from './game/types';
+import { isMusicEnabled, musicEngine } from './utils/music';
 
 function loadSavedGame(): GameState | null {
   try {
@@ -97,16 +106,30 @@ function loadDraft(): { count: number; names: string[]; heroes: HeroId[] } | nul
 function appendLog(state: GameState, msg: string): { lastEventLog: string; eventLog: string[] } {
   return {
     lastEventLog: msg,
-    eventLog: [msg, ...state.eventLog].slice(0, 20),
+    eventLog: [msg, ...state.eventLog].slice(0, 30),
   };
 }
 
 export default function App() {
   const initialDraft = useMemo(() => loadDraft(), []);
   const [savedGame, setSavedGame] = useState<GameState | null>(() => loadSavedGame());
-  const [gameState, setGameState] = useState<GameState | null>(null);
-  const [screen, setScreen] = useState<AppScreen>('setup');
+  const [gameState, setGameState] = useState<GameState | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      return createInitialGameState(
+        ['Аня', 'Боря', 'Даша'],
+        ['aybolit', 'karudo', 'crocodile']
+      );
+    }
+    return null;
+  });
+  const [screen, setScreen] = useState<AppScreen>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') return 'play';
+    return 'setup';
+  });
   const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [musicOn, setMusicOn] = useState<boolean>(() => isMusicEnabled());
   const [stats, setStats] = useState<GameStats>(() => loadStats());
 
   // UI modal states
@@ -118,26 +141,37 @@ export default function App() {
   } | null>(null);
   const [showNotebook, setShowNotebook] = useState(false);
   const [showCheatSheet, setShowCheatSheet] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [showKeyMinigame, setShowKeyMinigame] = useState(false);
   const [showBridgeMinigame, setShowBridgeMinigame] = useState(false);
   const [showStormModal, setShowStormModal] = useState(false);
   const [showBumbaScout, setShowBumbaScout] = useState(false);
   const [showFinalBlitz, setShowFinalBlitz] = useState(false);
+  const [showStartCeremony, setShowStartCeremony] = useState(false);
+  const [turnToast, setTurnToast] = useState<{ playerName: string; heroId: HeroId } | null>(null);
+  const [checkpointCell, setCheckpointCell] = useState<4 | 10 | 11 | 16 | null>(null);
 
-  // Support ?autostart=1 to jump straight into an active 3-player game
+  // Sync adaptive music mood with Trouble Meter
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1' && !gameState) {
-      const fresh = createInitialGameState(
-        ['Аня', 'Боря', 'Даша'],
-        ['aybolit', 'karudo', 'crocodile']
-      );
-      setGameState(fresh);
-      setSavedGame(fresh);
-      setScreen('play');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const trouble = gameState?.trouble ?? 0;
+    musicEngine.setMood(trouble >= 7 ? 'tense' : 'calm');
+  }, [gameState?.trouble]);
+
+  // Unlock background music safely on first user gesture (for iPhone Safari autoplay policy)
+  useEffect(() => {
+    if (!musicOn) return;
+    const unlock = () => {
+      musicEngine.startFromGesture();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [musicOn]);
 
   // Mirror state to document.body.dataset.state
   useEffect(() => {
@@ -180,6 +214,12 @@ export default function App() {
     setSoundOn(next);
     setSoundEnabled(next);
     if (next) playButtonStep();
+  };
+
+  const handleToggleMusic = () => {
+    const next = !musicOn;
+    setMusicOn(next);
+    musicEngine.setEnabled(next);
   };
 
   const handleDraftChange = useCallback((count: number, names: string[], heroes: HeroId[]) => {
@@ -237,6 +277,10 @@ export default function App() {
     setStepMode(false);
     setActiveTask(null);
     setActiveMischief(null);
+    setCheckpointCell(null);
+    setTurnToast(null);
+    setShowStartCeremony(true);
+    if (musicOn) musicEngine.startFromGesture();
     navigateScreen('play');
   };
 
@@ -244,7 +288,15 @@ export default function App() {
     if (!savedGame) return;
     setGameState(savedGame);
     setStepMode(false);
+    if (musicOn) musicEngine.startFromGesture();
     navigateScreen('play');
+  };
+
+  const handleOpenNewGameSetup = () => {
+    setStepMode(false);
+    setActiveTask(null);
+    setActiveMischief(null);
+    navigateScreen('setup');
   };
 
   const handleResetGame = () => {
@@ -261,7 +313,7 @@ export default function App() {
     navigateScreen('setup');
   };
 
-  // Movement on 16-button map
+  // Movement on 16-button diorama
   const handleMoveToCell = (targetCellId: number, buddyPlayerId?: number | null) => {
     if (!gameState || gameState.actionsLeft <= 0) return;
     const active = gameState.players[gameState.activePlayerIndex];
@@ -301,7 +353,6 @@ export default function App() {
     setGameState(updated);
     setStepMode(false);
 
-    // Special arrival triggers
     if (targetCellId === 6 && !hasCrocodileProtection(updated, 6) && !updated.sandboxMode) {
       setShowStormModal(true);
     } else if (targetCellId === 10 && !updated.keyStolen) {
@@ -337,8 +388,7 @@ export default function App() {
       actionsLeft: Math.max(0, gameState.actionsLeft - 1),
       taskDeckIds: deckIds,
       taskDiscardIds: discardIds,
-      taskCardLogFix: undefined,
-    } as GameState);
+    });
 
     setActiveTask({
       card,
@@ -384,16 +434,41 @@ export default function App() {
     });
   };
 
-  const handleClaimMedicine = (med: MedicineId) => {
+  const handleClaimMedicine = (med: MedicineId, replaceSlotIndex?: number) => {
     if (!gameState || !activeTask) return;
-    if (gameState.satchel.length >= 4) return;
     playHealChord();
+    if (replaceSlotIndex !== undefined && replaceSlotIndex >= 0 && replaceSlotIndex < gameState.satchel.length) {
+      const oldMed = gameState.satchel[replaceSlotIndex];
+      const nextSatchel = gameState.satchel.map((m, idx) => (idx === replaceSlotIndex ? med : m));
+      setGameState({
+        ...gameState,
+        satchel: nextSatchel,
+        ...appendLog(
+          gameState,
+          `В Саквояже заменили ${MEDICINES[oldMed].emoji} ${MEDICINES[oldMed].name} на ${MEDICINES[med].emoji} ${MEDICINES[med].name}.`
+        ),
+      });
+      setActiveTask({ ...activeTask, rewardClaimed: true });
+      return;
+    }
+    if (gameState.satchel.length >= 4) return;
     setGameState({
       ...gameState,
       satchel: [...gameState.satchel, med],
       ...appendLog(gameState, `В Саквояж добавлено: ${MEDICINES[med].emoji} ${MEDICINES[med].name}.`),
     });
     setActiveTask({ ...activeTask, rewardClaimed: true });
+  };
+
+  const handleDiscardMed = (slotIndex: number) => {
+    if (!gameState || slotIndex < 0 || slotIndex >= gameState.satchel.length) return;
+    const removed = gameState.satchel[slotIndex];
+    playClothespinSnap(false);
+    setGameState({
+      ...gameState,
+      satchel: gameState.satchel.filter((_, idx) => idx !== slotIndex),
+      ...appendLog(gameState, `Из Саквояжа сброшено: ${MEDICINES[removed].emoji} ${MEDICINES[removed].name}.`),
+    });
   };
 
   const applyHealPatient = (
@@ -437,10 +512,7 @@ export default function App() {
       ...gameState,
       clueDeck: rest,
       revealedClues: [...gameState.revealedClues, revealed],
-      ...appendLog(
-        gameState,
-        `Улика: «${hDef?.name ?? revealed}» — там ключа точно НЕТ!`
-      ),
+      ...appendLog(gameState, `Улика: «${hDef?.name ?? revealed}» — там ключа точно НЕТ!`),
     });
     setActiveTask({ ...activeTask, rewardClaimed: true });
   };
@@ -507,9 +579,11 @@ export default function App() {
       nextState = applyTroubleDelta(nextState, card.troubleDelta, card.title);
     }
 
-    // Advance turn if not defeated
+    let nextTurnPlayer: { playerName: string; heroId: HeroId } | null = null;
     if (nextState.phase === 'playing') {
       const nextIdx = (nextState.activePlayerIndex + 1) % nextState.players.length;
+      const np = nextState.players[nextIdx];
+      nextTurnPlayer = { playerName: np.name, heroId: np.heroId };
       nextState = {
         ...nextState,
         activePlayerIndex: nextIdx,
@@ -522,9 +596,9 @@ export default function App() {
     setGameState(nextState);
     setActiveMischief(null);
     setStepMode(false);
+    if (nextTurnPlayer) setTurnToast(nextTurnPlayer);
   };
 
-  // Bumba Scout top 2 mischief cards
   const bumbaTopTwo = useMemo(() => {
     if (!gameState) return [];
     return gameState.mischiefDeckIds.slice(0, 2).map((id) => getMischiefById(id));
@@ -558,29 +632,64 @@ export default function App() {
 
   return (
     <div className="min-h-screen kraft-surface flex flex-col">
-      {/* Compact safe top bar */}
+      {/* Compact Header with Music + Effects toggles + New Game */}
       <header className="pt-safe sticky top-0 z-30 bg-[#EADBC0]/95 backdrop-blur-sm border-b-2 border-[#C9AE83]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-5 h-13 flex items-center justify-between gap-2">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-12 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => navigateScreen(gameState ? 'play' : 'setup')}
-            className="flex items-center gap-2 min-w-0 cursor-pointer"
+            className="flex items-center gap-1.5 min-w-0 cursor-pointer"
           >
-            <SuitcaseEmblem className="w-8 h-8 shrink-0" />
+            <SuitcaseEmblem className="w-7 h-7 shrink-0" />
             <span className="font-display font-extrabold text-sm sm:text-base text-[#3B2A1A] truncate">
               Айболит: Малакуча!
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleToggleSound}
-            aria-label={soundOn ? 'Выключить звук' : 'Включить звук'}
-            className="rounded-xl border border-[#B8986B] bg-[#FFF8EA] px-2.5 py-1.5 text-xs font-extrabold text-[#3B2A1A] flex items-center gap-1.5 cursor-pointer min-h-[36px] whitespace-nowrap shrink-0"
-          >
-            {soundOn ? <Volume2 className="w-4 h-4 text-[#3C8D5B]" /> : <VolumeX className="w-4 h-4 text-[#A85B4F]" />}
-            <span className="hidden sm:inline">{soundOn ? 'Звук' : 'Без звука'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {screen !== 'setup' && (
+              <button
+                type="button"
+                onClick={handleOpenNewGameSetup}
+                aria-label="Новая игра"
+                title="Новая игра и выбор ролей"
+                className="rounded-xl border border-[#B8986B] bg-[#FFF8EA] hover:bg-[#F5EBD6] px-2.5 py-1.5 text-[11px] font-extrabold text-[#3B2A1A] flex items-center gap-1 cursor-pointer min-h-[34px] whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#8C5A32]" />
+                <span className="hidden sm:inline">Новая игра</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleToggleMusic}
+              aria-label={musicOn ? 'Выключить музыку' : 'Включить музыку'}
+              aria-pressed={musicOn}
+              className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer min-h-[34px] whitespace-nowrap transition ${
+                musicOn
+                  ? 'border-[#3C8D5B] bg-[#E6F4EB] text-[#173A24]'
+                  : 'border-[#B8986B] bg-[#FFF8EA] text-[#7A6247]'
+              }`}
+            >
+              <Music className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Музыка</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={soundOn ? 'Выключить эффекты' : 'Включить эффекты'}
+              aria-pressed={soundOn}
+              className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer min-h-[34px] whitespace-nowrap transition ${
+                soundOn
+                  ? 'border-[#3C8D5B] bg-[#E6F4EB] text-[#173A24]'
+                  : 'border-[#B8986B] bg-[#FFF8EA] text-[#7A6247]'
+              }`}
+            >
+              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">Эффекты</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -620,9 +729,12 @@ export default function App() {
             }}
             onOpenNotebook={() => setShowNotebook(true)}
             onOpenCheatSheet={() => setShowCheatSheet(true)}
+            onOpenHistory={() => setShowHistory(true)}
             onOpenKeyMinigame={() => setShowKeyMinigame(true)}
             onOpenBridgeMinigame={() => setShowBridgeMinigame(true)}
             onOpenBumbaScout={() => setShowBumbaScout(true)}
+            onOpenCheckpoint={(cellId) => setCheckpointCell(cellId)}
+            onDiscardMed={handleDiscardMed}
             onDirectHeal={(patient, useFreeAybolit, wildcardMed) =>
               applyHealPatient(patient, useFreeAybolit, wildcardMed)
             }
@@ -698,32 +810,34 @@ export default function App() {
             stats={stats}
             soundEnabled={soundOn}
             onToggleSound={handleToggleSound}
+            musicEnabled={musicOn}
+            onToggleMusic={handleToggleMusic}
+            onNewGame={handleOpenNewGameSetup}
             onResetGame={handleResetGame}
             hasActiveGame={Boolean(gameState || savedGame)}
           />
         )}
       </main>
 
-      {/* Bottom Thumb Navigation with iPhone safe-area padding */}
+      {/* Clean 3-tab Bottom Navigation with iPhone safe-area padding */}
       <nav
         aria-label="Основная навигация"
         className="fixed bottom-0 left-0 right-0 z-30 bg-[#EADBC0]/95 backdrop-blur-md border-t-2 border-[#C9AE83] pb-nav-safe px-2.5 sm:px-3"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-4 gap-1 pt-1.5">
+        <div className="max-w-md mx-auto grid grid-cols-3 gap-1.5 pt-1.5">
           <NavButton
-            active={screen === 'setup'}
-            icon={<Users className="w-5 h-5" />}
-            label="Команда"
-            onClick={() => navigateScreen('setup')}
-          />
-          <NavButton
-            active={screen === 'play'}
+            active={screen === 'play' || (screen === 'setup' && !gameState && !savedGame)}
             icon={<Gamepad2 className="w-5 h-5" />}
             label="Чемодан"
-            disabled={!gameState && !savedGame}
             onClick={() => {
-              if (!gameState && savedGame) setGameState(savedGame);
-              navigateScreen('play');
+              if (!gameState && savedGame) {
+                setGameState(savedGame);
+                navigateScreen('play');
+              } else if (gameState) {
+                navigateScreen('play');
+              } else {
+                navigateScreen('setup');
+              }
             }}
           />
           <NavButton
@@ -775,6 +889,37 @@ export default function App() {
       )}
 
       {showCheatSheet && <CheatSheetModal onClose={() => setShowCheatSheet(false)} />}
+
+      {/* Event History Modal */}
+      {gameState && showHistory && (
+        <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="stitched-card rounded-3xl w-full max-w-md p-5 animate-card-reveal max-h-[80vh] flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-display text-lg font-extrabold text-[#3B2A1A]">
+                История ходов (ход {gameState.turnNumber})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                aria-label="Закрыть историю"
+                className="p-1.5 rounded-xl hover:bg-[#EADBC0] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <ul className="space-y-1.5 overflow-y-auto flex-1 pr-1">
+              {gameState.eventLog.map((entry, idx) => (
+                <li
+                  key={idx}
+                  className="text-xs text-[#3B2A1A] bg-[#F5ECD7] border border-[#DFC9A4] rounded-xl px-3 py-2"
+                >
+                  {entry}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {gameState && showBumbaScout && (
         <BumbaScoutModal
@@ -872,6 +1017,31 @@ export default function App() {
         />
       )}
 
+      {gameState && showStartCeremony && (
+        <StartCeremonyModal
+          state={gameState}
+          onDone={() => {
+            playHealChord();
+            setShowStartCeremony(false);
+          }}
+        />
+      )}
+
+      {turnToast && !showStartCeremony && !activeMischief && (
+        <TurnTransitionToast
+          playerName={turnToast.playerName}
+          heroId={turnToast.heroId}
+          onSkip={() => setTurnToast(null)}
+        />
+      )}
+
+      {gameState && checkpointCell !== null && (
+        <CheckpointChecklistModal
+          checklist={getCheckpointChecklist(gameState, checkpointCell)}
+          onClose={() => setCheckpointCell(null)}
+        />
+      )}
+
       {gameState && (gameState.phase === 'victory' || gameState.phase === 'defeat') && (
         <OutcomeModal
           victory={gameState.phase === 'victory'}
@@ -895,36 +1065,30 @@ function NavButton({
   active,
   icon,
   label,
-  disabled,
   onClick,
 }: {
   active: boolean;
   icon: React.ReactNode;
   label: string;
-  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      disabled={disabled}
       onClick={onClick}
       className={`rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 min-h-[46px] transition cursor-pointer ${
         active
           ? 'bg-[#8C5A32] text-[#FFF8EA] shadow-sm'
-          : disabled
-            ? 'text-[#A6927A] opacity-55 cursor-not-allowed'
-            : 'text-[#5A371C] hover:bg-[#DFC9A4]/60'
+          : 'text-[#5A371C] hover:bg-[#DFC9A4]/60'
       }`}
     >
       {icon}
-      <span className="text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap leading-none">
+      <span className="text-[11px] font-extrabold whitespace-nowrap leading-none">
         {label}
       </span>
     </button>
   );
 }
 
-// Keep unused import check clean
 export type { HeroId };
 export { DEFAULT_HERO_ORDER, HERO_MAP };

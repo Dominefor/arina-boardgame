@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, RefreshCw, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import { Download, Music, RefreshCw, RotateCcw, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import {
   ALL_PATIENTS_REFERENCE,
   HEROES,
@@ -178,12 +178,18 @@ export function RulesView({
   stats,
   soundEnabled,
   onToggleSound,
+  musicEnabled,
+  onToggleMusic,
+  onNewGame,
   onResetGame,
   hasActiveGame,
 }: {
   stats: GameStats;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  musicEnabled: boolean;
+  onToggleMusic: () => void;
+  onNewGame: () => void;
   onResetGame: () => void;
   hasActiveGame: boolean;
 }) {
@@ -259,6 +265,25 @@ export function RulesView({
 
         <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-dashed border-[#C9AE83]">
           <div>
+            <p className="text-sm font-extrabold text-[#3B2A1A]">Фоновая музыка (Web Audio)</p>
+            <p className="text-xs text-[#6E553B]">Тёплая сказочная маримба: спокойная днём и таинственная при Беде 7+</p>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleMusic}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold flex items-center gap-2 cursor-pointer border-2 min-h-[44px] ${
+              musicEnabled
+                ? 'bg-[#3C8D5B] text-white border-[#225735]'
+                : 'bg-[#EADBC0] text-[#3B2A1A] border-[#C9AE83]'
+            }`}
+          >
+            <Music className="w-4 h-4" />
+            {musicEnabled ? 'Музыка ВКЛ' : 'Музыка ВЫКЛ'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-dashed border-[#C9AE83]">
+          <div>
             <p className="text-sm font-extrabold text-[#3B2A1A]">Звуковые эффекты (Web Audio)</p>
             <p className="text-xs text-[#6E553B]">Клики пуговиц, щелчок прищепки, шелест карт и аккорды</p>
           </div>
@@ -315,17 +340,25 @@ export function RulesView({
           </div>
         )}
 
-        {hasActiveGame && (
-          <div className="pt-2">
+        <div className="pt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onNewGame}
+            className="btn-secondary-craft rounded-xl px-4 py-2.5 text-xs font-extrabold flex items-center gap-2 cursor-pointer min-h-[44px]"
+          >
+            <RotateCcw className="w-4 h-4 text-[#8C5A32]" />
+            Новая игра (выбрать игроков и роли)
+          </button>
+          {hasActiveGame && (
             <button
               type="button"
               onClick={onResetGame}
               className="btn-secondary-craft rounded-xl px-4 py-2.5 text-xs font-extrabold text-[#7D2219] border-[#C93F32]/50 cursor-pointer min-h-[44px]"
             >
-              Сбросить текущую партию и начать заново
+              Сбросить текущую партию
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </section>
 
       <section className="stitched-card rounded-3xl p-5 text-xs sm:text-sm text-[#3B2A1A] space-y-2">
