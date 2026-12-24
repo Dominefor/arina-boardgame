@@ -1,0 +1,6 @@
+{
+  "name": "Операция «Малакуча!»: Доктор Айболит",
+  "description": "Интерактивная семейная кооперативная настольная игра по первой части повести К. Чуковского для игры вживую (Pass & Play) в офлайн-режиме.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
