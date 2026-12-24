@@ -206,7 +206,12 @@ export default function App() {
 
   const navigateScreen = useCallback((next: AppScreen) => {
     setScreen(next);
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+    });
   }, []);
 
   const handleToggleSound = () => {
@@ -634,7 +639,7 @@ export default function App() {
     <div className="min-h-screen kraft-surface flex flex-col">
       {/* Compact Header with Music + Effects toggles + New Game */}
       <header className="pt-safe sticky top-0 z-30 bg-[#EADBC0]/95 backdrop-blur-sm border-b-2 border-[#C9AE83]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-12 flex items-center justify-between gap-2">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-11 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => navigateScreen(gameState ? 'play' : 'setup')}
@@ -824,7 +829,7 @@ export default function App() {
         aria-label="Основная навигация"
         className="fixed bottom-0 left-0 right-0 z-30 bg-[#EADBC0]/95 backdrop-blur-md border-t-2 border-[#C9AE83] pb-nav-safe px-2.5 sm:px-3"
       >
-        <div className="max-w-md mx-auto grid grid-cols-3 gap-1.5 pt-1.5">
+        <div className="max-w-md mx-auto grid grid-cols-3 gap-1.5 pt-1">
           <NavButton
             active={screen === 'play' || (screen === 'setup' && !gameState && !savedGame)}
             icon={<Gamepad2 className="w-5 h-5" />}
@@ -1076,7 +1081,7 @@ function NavButton({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-2xl py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 min-h-[46px] transition cursor-pointer ${
+      className={`rounded-2xl py-1 px-1 flex flex-col items-center justify-center gap-0.5 min-h-[42px] transition cursor-pointer ${
         active
           ? 'bg-[#8C5A32] text-[#FFF8EA] shadow-sm'
           : 'text-[#5A371C] hover:bg-[#DFC9A4]/60'

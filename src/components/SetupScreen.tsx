@@ -196,13 +196,13 @@ export function SetupScreen({
                   type="button"
                   onClick={() => handleCountChange(cnt)}
                   aria-pressed={active}
-                  className={`rounded-2xl py-3 px-2 font-extrabold text-base sm:text-lg min-h-[50px] transition-all cursor-pointer border-2 ${
+                  className={`rounded-2xl py-2.5 px-1.5 font-extrabold text-sm sm:text-base min-h-[50px] transition-all cursor-pointer border-2 whitespace-nowrap ${
                     active
                       ? 'bg-[#3C8D5B] text-[#FFF8EA] border-[#225735] shadow-[0_3px_0_#225735] -translate-y-0.5'
                       : 'bg-[#FFFDF7] text-[#3B2A1A] border-[#C9AE83] hover:bg-[#F5ECD7]'
                   }`}
                 >
-                  {cnt} {cnt === 5 ? 'игр.' : 'игр.'}
+                  {cnt} {cnt === 5 ? 'игроков' : 'игрока'}
                 </button>
               );
             })}
@@ -272,7 +272,7 @@ export function SetupScreen({
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-[#F3DCB4]">Жетоны Совещания</dt>
                   <dd className="font-extrabold tabular-nums text-right">
-                    {balance.councilTokensStart} шт.
+                    {balance.councilTokensStart} {balance.councilTokensStart <= 4 ? 'жетона' : 'жетонов'}
                   </dd>
                 </div>
               </dl>

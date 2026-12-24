@@ -117,7 +117,7 @@ export function StartCeremonyModal({
             </p>
 
             <div className="space-y-2 text-left max-h-[260px] overflow-y-auto pr-1">
-              <p className="text-[11px] font-extrabold text-[#2F7A49]">🏡 Дом (вылечить до отплытия с кл. 4):</p>
+              <p className="text-[11px] font-extrabold text-[#2F7A49]">🏡 Дом (вылечить до отплытия с клетки 4):</p>
               <div className="grid grid-cols-1 gap-1.5">
                 {state.homePatients.map((p, idx) => (
                   <div
@@ -135,7 +135,7 @@ export function StartCeremonyModal({
                 ))}
               </div>
 
-              <p className="text-[11px] font-extrabold text-[#8C5A32] pt-1">🌴 Джунгли (кл. 13–14) и бонус:</p>
+              <p className="text-[11px] font-extrabold text-[#8C5A32] pt-1">🌴 Джунгли (клетки 13–14) и бонус:</p>
               <div className="grid grid-cols-1 gap-1.5">
                 {[...state.africaPatients, state.lionPatient].map((p, idx) => (
                   <div

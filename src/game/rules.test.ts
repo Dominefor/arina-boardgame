@@ -116,7 +116,8 @@ test('smart navigator hints and STOP checklists reflect live game progress', () 
   state.satchel = [];
   const pierHint = getSmartNavigatorHint(state, state.players[0]);
   assert.equal(pierHint.tone, 'warn');
-  assert.match(pierHint.text, /Не отплыть/);
+  assert.match(pierHint.text, /отплыть с Пристани/);
+  assert.match(pierHint.text, /2 лекарства в Саквояж/);
 
   const pierList = getCheckpointChecklist(state, 4);
   assert.equal(pierList.unlocked, false);

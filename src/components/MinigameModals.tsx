@@ -414,23 +414,24 @@ export function KeyMinigameModal({
   const [timeLeft, setTimeLeft] = useState(12);
   const pullingRef = useRef(false);
   const awakeRef = useRef(false);
+  const onKeyStolenRef = useRef(onKeyStolen);
+  const completedRef = useRef(false);
   pullingRef.current = pulling;
   awakeRef.current = barmaleyAwake;
+  onKeyStolenRef.current = onKeyStolen;
 
   useEffect(() => {
     if (stage !== 'stealth') return;
-    // Barmaley alternates snoring (2.2s) and stirring (1.6s)
+    // Barmaley alternates snoring (2.2s) and stirring (1.4s)
     let elapsed = 0;
     const tickId = window.setInterval(() => {
+      if (completedRef.current) return;
       elapsed += 0.1;
       const cycle = elapsed % 4.0;
       const isStirring = cycle >= 2.2 && cycle < 3.6;
       setBarmaleyAwake(isStirring);
 
-      setTimeLeft((t) => {
-        const next = Math.max(0, Number((t - 0.1).toFixed(1)));
-        return next;
-      });
+      setTimeLeft((t) => Math.max(0, Number((t - 0.1).toFixed(1))));
 
       if (pullingRef.current) {
         if (isStirring) {
@@ -439,15 +440,7 @@ export function KeyMinigameModal({
           playOopsTone();
         } else {
           setNoiseHit(false);
-          setProgress((p) => {
-            const next = Math.min(100, p + 4.2);
-            if (next >= 100) {
-              window.clearInterval(tickId);
-              playVictoryFanfare();
-              onKeyStolen();
-            }
-            return next;
-          });
+          setProgress((p) => Math.min(100, p + 4.2));
         }
       } else {
         setNoiseHit(false);
@@ -455,7 +448,14 @@ export function KeyMinigameModal({
     }, 100);
 
     return () => window.clearInterval(tickId);
-  }, [stage, onKeyStolen]);
+  }, [stage]);
+
+  useEffect(() => {
+    if (stage !== 'stealth' || progress < 100 || completedRef.current) return;
+    completedRef.current = true;
+    playVictoryFanfare();
+    onKeyStolenRef.current();
+  }, [stage, progress]);
 
   const handleGuess = (id: HideoutId) => {
     if (id === state.secretHideout) {
@@ -609,17 +609,16 @@ export function BridgeMinigameModal({
   useEffect(() => {
     if (hasChichi || failed) return;
     const id = window.setInterval(() => {
-      setTimeLeft((t) => {
-        if (t <= 1) {
-          setFailed(true);
-          playOopsTone();
-          return 0;
-        }
-        return t - 1;
-      });
+      setTimeLeft((t) => Math.max(0, t - 1));
     }, 1000);
     return () => window.clearInterval(id);
   }, [hasChichi, failed]);
+
+  useEffect(() => {
+    if (hasChichi || failed || timeLeft > 0) return;
+    setFailed(true);
+    playOopsTone();
+  }, [hasChichi, failed, timeLeft]);
 
   const handleTapMonkey = (idx: number) => {
     if (idx !== litIndex || failed) return;

@@ -153,7 +153,7 @@ export function SuitcaseDiorama({
   });
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Quick jump pills (visible on mobile/tablet where horizontal scroll is active) */}
       <div className="flex items-center justify-between gap-1.5 lg:hidden px-0.5">
         {QUICK_ZONES.map((z) => (
@@ -169,14 +169,15 @@ export function SuitcaseDiorama({
       </div>
 
       {/* Handcrafted Thick Cardboard Suitcase Frame */}
-      <div className="rounded-3xl p-2 sm:p-3 cardboard-surface relative">
+      <div className="rounded-3xl p-1.5 cardboard-surface relative lg:w-fit lg:mx-auto">
         <div
           ref={scrollRef}
           className="overflow-x-auto no-scrollbar rounded-2xl suitcase-well bg-[#216D9E] p-0.5 touch-pan-x relative"
         >
           <svg
             viewBox="0 0 1120 390"
-            className="block w-full min-w-[780px] h-auto select-none rounded-[14px]"
+            preserveAspectRatio="xMidYMid meet"
+            className="block w-full min-w-[780px] lg:min-w-0 lg:w-[710px] xl:w-[790px] 2xl:w-[920px] h-auto select-none rounded-[14px]"
             role="img"
             aria-label="Игровое поле-диорама в чемоданчике с 16 пуговицами маршрута"
           >
@@ -649,18 +650,21 @@ export function SuitcaseDiorama({
             {/* ============ CRISP WHITE CARDSTOCK LABELS ============ */}
             <CardSign x={18} y={228} label="СТАРТ" />
             <CardSign
-              x={276}
-              y={140}
+              x={244}
+              y={114}
               label="СТОП! ПРИСТАНЬ"
-              sub={`${homeHealed}/${state.balance.pierPatientsRequired} зв. · ${state.satchel.length}/${state.balance.pierMedicinesRequired} л.`}
+              lines={[
+                `Звери дома: ${homeHealed} из ${state.balance.pierPatientsRequired}`,
+                `В саквояже: ${state.satchel.length} из ${state.balance.pierMedicinesRequired} лекарств`,
+              ]}
               highlight={pierOpen}
               onClick={() => onOpenCheckpoint(4)}
             />
             <CardSign
-              x={536}
+              x={534}
               y={122}
               label="СТОП! КЛЮЧ"
-              sub={state.keyStolen ? 'Открыто!' : 'Заперто'}
+              lines={[state.keyStolen ? 'Открыто!' : 'Заперто']}
               highlight={state.keyStolen}
               onClick={
                 activePlayer.position === 10 && !state.keyStolen
@@ -669,10 +673,10 @@ export function SuitcaseDiorama({
               }
             />
             <CardSign
-              x={716}
+              x={714}
               y={244}
               label="СТОП! МОСТ"
-              sub={state.bridgeCrossed ? 'Готов!' : 'Река'}
+              lines={[state.bridgeCrossed ? 'Мост готов!' : 'Река']}
               highlight={state.bridgeCrossed}
               onClick={
                 activePlayer.position === 11 && !state.bridgeCrossed
@@ -682,10 +686,10 @@ export function SuitcaseDiorama({
             />
             {/* ФИНИШ card directly attached to Button 16! */}
             <CardSign
-              x={974}
-              y={332}
+              x={944}
+              y={330}
               label="ФИНИШ"
-              sub={finishOpen ? 'Блиц!' : 'кл. 16'}
+              lines={[finishOpen ? 'клетка 16 · Блиц!' : 'клетка 16 · Корабль']}
               highlight={finishOpen}
               onClick={() => onOpenCheckpoint(16)}
             />
@@ -874,19 +878,20 @@ function CardSign({
   x,
   y,
   label,
-  sub,
+  lines = [],
   highlight,
   onClick,
 }: {
   x: number;
   y: number;
   label: string;
-  sub?: string;
+  lines?: string[];
   highlight?: boolean;
   onClick?: () => void;
 }) {
-  const width = Math.max(64, label.length * 6.8 + 14);
-  const height = sub ? 32 : 22;
+  const longestChars = Math.max(label.length, ...lines.map((l) => l.length));
+  const width = Math.max(66, longestChars * 5.6 + 16);
+  const height = 22 + lines.length * 11;
   return (
     <g
       transform={`translate(${x}, ${y})`}
@@ -906,7 +911,7 @@ function CardSign({
       />
       <text
         x={width / 2}
-        y={sub ? 13.5 : 15}
+        y={lines.length > 0 ? 13 : 15}
         textAnchor="middle"
         fontSize="9.8"
         fontWeight="900"
@@ -914,18 +919,19 @@ function CardSign({
       >
         {label}
       </text>
-      {sub && (
+      {lines.map((line, idx) => (
         <text
+          key={idx}
           x={width / 2}
-          y="25.5"
+          y={24.5 + idx * 10.5}
           textAnchor="middle"
-          fontSize="8.5"
+          fontSize="8.3"
           fontWeight="800"
           fill={highlight ? '#1F5432' : '#7A5833'}
         >
-          {sub}
+          {line}
         </text>
-      )}
+      ))}
     </g>
   );
 }

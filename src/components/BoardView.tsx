@@ -170,21 +170,25 @@ export function BoardView({
           : 'bg-[#F5ECD7] border-[#C9AE83] text-[#4A3621]';
 
   return (
-    <div className="max-w-6xl mx-auto px-2.5 sm:px-4 pt-2 pb-36 sm:pb-32 space-y-2.5">
+    <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-1 pb-28 lg:pb-[66px] space-y-1.5">
       {/* ================= TIER 1: КРЫШКА ЧЕМОДАНА ================= */}
-      <section className="cardboard-surface rounded-3xl px-3 py-2.5 sm:px-4 sm:py-3">
+      <section className="cardboard-surface rounded-3xl px-3 py-1.5 sm:px-4 sm:py-1.5">
         {/* Trouble Meter on twine rope with wooden clothespin */}
-        <div className="relative flex items-center justify-between gap-2 mb-1">
+        <div className="relative flex items-center justify-between gap-2 mb-0.5">
           <div className="flex items-center gap-2 min-w-0">
             <span className="bg-[#FFFBF0] border border-[#9C7D53] rounded-md px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-[#3B2A1A] shadow-sm whitespace-nowrap">
               ШКАЛА БЕДЫ
             </span>
             <span className="text-[11px] sm:text-xs font-extrabold text-[#3B2A1A] tabular-nums">
-              {state.trouble} / {troubleMax}
+              {state.trouble} из {troubleMax}
             </span>
           </div>
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#3B2A1A] whitespace-nowrap">
-            <span>{homeDone ? `Африка ${africaHealed}/${state.africaPatients.length}` : `Дом ${homeHealed}/${state.balance.pierPatientsRequired}`}</span>
+            <span>
+              {homeDone
+                ? `В Африке вылечено: ${africaHealed} из ${state.africaPatients.length}`
+                : `Дома вылечено: ${homeHealed} из ${state.balance.pierPatientsRequired}`}
+            </span>
             {state.hasTyanitolkay && (
               <span className="bg-[#E6F6EC] border border-[#2F7A49] text-[#173A24] rounded-md px-1.5 py-0.5 text-[10px] font-extrabold">
                 🦙 Тянитолкай
@@ -193,10 +197,10 @@ export function BoardView({
           </div>
         </div>
 
-        <div className="relative pt-5 pb-1 px-0.5">
+        <div className="relative pt-3.5 pb-0.5 px-0.5">
           {/* Twine rope behind circles */}
           <div
-            className="absolute left-3 right-3 top-[32px] sm:top-[36px] h-[2px] bg-[#6E4A27]/65 rounded-full pointer-events-none"
+            className="absolute left-3 right-3 top-[25px] sm:top-[27px] h-[2px] bg-[#6E4A27]/65 rounded-full pointer-events-none"
             aria-hidden="true"
           />
           {/* Animated wooden clothespin */}
@@ -205,7 +209,7 @@ export function BoardView({
             style={{ left: `calc(2px + ${troublePct / 100} * (100% - 4px))` }}
             aria-hidden="true"
           >
-            <ClothespinToken className="w-4 h-6 sm:w-5 sm:h-7 drop-shadow" />
+            <ClothespinToken className="w-4 h-5 sm:w-4 sm:h-6 drop-shadow" />
           </div>
 
           <div
@@ -220,7 +224,7 @@ export function BoardView({
               return (
                 <div key={num} className="flex justify-center">
                   <div
-                    className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-extrabold tabular-nums border-2 shadow-sm transition-transform ${bg} ${
+                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-extrabold tabular-nums border-2 shadow-sm transition-transform ${bg} ${
                       isActive ? 'scale-112 ring-2 ring-[#FFF8EA]' : 'opacity-95'
                     }`}
                   >
@@ -233,7 +237,7 @@ export function BoardView({
         </div>
 
         {/* Satchel 4 white felt circles + compact chips */}
-        <div className="mt-2 pt-2 border-t border-dashed border-[#6E4A27]/35 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-1 pt-1 border-t border-dashed border-[#6E4A27]/35 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span className="bg-[#FFFBF0] border border-[#9C7D53] rounded-md px-1.5 py-0.5 text-[10px] font-extrabold text-[#3B2A1A] shadow-sm whitespace-nowrap">
               САКВОЯЖ
@@ -290,7 +294,7 @@ export function BoardView({
               }`}
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              {state.councilActiveThisTurn ? 'Совет!' : `Совет (${state.councilTokens})`}
+              {state.councilActiveThisTurn ? 'Совещание!' : `Совещание (${state.councilTokens})`}
             </button>
 
             <button
@@ -328,7 +332,7 @@ export function BoardView({
       {/* Compact Horizontal Patients Strip (clickable to heal right away!) */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         <span className="text-[11px] font-extrabold text-[#6E553B] whitespace-nowrap shrink-0 pl-1">
-          {homeDone ? 'Африка:' : 'Цели:'}
+          {homeDone ? 'Пациенты в Африке:' : 'Пациенты дома:'}
         </span>
         {stagePatients.map((patient) => {
           const healed = state.healedPatientIds.includes(patient.id);
@@ -341,7 +345,7 @@ export function BoardView({
               type="button"
               disabled={!canHealNow}
               onClick={() => handlePatientBadgeClick(patient)}
-              className={`shrink-0 rounded-2xl px-2.5 py-1.5 border-2 flex items-center gap-2 transition text-left min-h-[44px] ${
+              className={`shrink-0 rounded-2xl px-2.5 py-1 border-2 flex items-center gap-2 transition text-left min-h-[38px] sm:min-h-[40px] ${
                 healed
                   ? 'bg-[#E6F4EB] border-[#3C8D5B] text-[#173A24] cursor-default'
                   : canHealNow
@@ -360,7 +364,7 @@ export function BoardView({
                   </p>
                 ) : patient.isWildcard ? (
                   <p className="text-[10px] font-bold text-[#2F7A49] whitespace-nowrap">
-                    {canHealNow ? 'Лечить! (−2)' : '1 любое · кл.12'}
+                    {canHealNow ? 'Лечить! (−2)' : '1 любое лекарство · клетка 12'}
                   </p>
                 ) : (
                   <div className="flex items-center gap-0.5 text-[11px]">
@@ -383,12 +387,12 @@ export function BoardView({
       </div>
 
       {/* ================= TIER 3: НИЖНЯЯ ПАНЕЛЬ АКТИВНОГО ХОДА ================= */}
-      <section className="stitched-card rounded-3xl px-3.5 py-3 sm:px-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <section className="stitched-card rounded-3xl px-3.5 py-2 sm:px-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           {/* Active Hero compact identity */}
           <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shrink-0 border-2 shadow-sm"
+              className="w-10 h-10 rounded-2xl flex items-center justify-center text-2xl shrink-0 border-2 shadow-sm"
               style={{ backgroundColor: activeHero.accent, borderColor: activeHero.color }}
               aria-hidden="true"
             >
@@ -400,10 +404,12 @@ export function BoardView({
                 <span className="text-[#8C5A32]">·</span>
                 <span className="truncate text-[#6E553B] font-bold">{activeHero.shortName}</span>
                 <span className="text-[#8C5A32]">·</span>
-                <span className="text-[#6E553B] font-bold whitespace-nowrap">кл.{activePlayer.position}</span>
+                <span className="text-[#6E553B] font-bold whitespace-nowrap">
+                  клетка {activePlayer.position} ({currentCell.shortTitle})
+                </span>
               </div>
               <p className="text-[11px] text-[#6E553B] truncate">
-                {activeHero.powerShort} · {currentCell.shortTitle}
+                {activeHero.powerShort}
               </p>
             </div>
             {/* Energy Bolts */}
@@ -471,7 +477,7 @@ export function BoardView({
 
         {/* Smart Navigator one-line contextual hint */}
         <div
-          className={`mt-2 rounded-xl border px-2.5 py-1.5 flex items-start gap-2 text-[11px] sm:text-xs font-bold leading-snug ${navToneCls}`}
+          className={`mt-1.5 rounded-xl border px-2.5 py-1 flex items-start gap-2 text-[11px] sm:text-xs font-bold leading-snug ${navToneCls}`}
           role="status"
         >
           <span className="shrink-0 text-sm leading-none mt-0.5" aria-hidden="true">
@@ -573,7 +579,7 @@ export function BoardView({
         <button
           type="button"
           onClick={onOpenHistory}
-          className="mt-2 w-full text-left rounded-xl bg-[#F5ECD7] hover:bg-[#EDE0C6] border border-[#DFC9A4] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#5E462F] cursor-pointer transition"
+          className="mt-1.5 w-full text-left rounded-xl bg-[#F5ECD7] hover:bg-[#EDE0C6] border border-[#DFC9A4] px-2.5 py-1 flex items-center justify-between gap-2 text-[11px] font-semibold text-[#5E462F] cursor-pointer transition"
           aria-label="Открыть историю ходов"
         >
           <span className="truncate">{state.lastEventLog}</span>

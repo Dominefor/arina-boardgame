@@ -27,8 +27,33 @@ export interface CheckpointChecklist {
   items: CheckpointCheckItem[];
 }
 
+export function pluralRussian(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(n) % 100;
+  const mod10 = abs % 10;
+  if (abs > 10 && abs < 20) return `${n} ${many}`;
+  if (mod10 === 1) return `${n} ${one}`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
+export function pluralMeds(n: number): string {
+  return pluralRussian(n, 'лекарство', 'лекарства', 'лекарств');
+}
+
+export function pluralBeastsGenitive(n: number): string {
+  return pluralRussian(n, 'зверя', 'зверей', 'зверей');
+}
+
+export function pluralPlayersGenitive(n: number): string {
+  return pluralRussian(n, 'игрока', 'игроков', 'игроков');
+}
+
+export function pluralLinks(n: number): string {
+  return pluralRussian(n, 'звено', 'звена', 'звеньев');
+}
+
 function formatNeeds(patient: PatientDef): string {
-  if (patient.isWildcard) return '1 любое';
+  if (patient.isWildcard) return '1 любое лекарство';
   return patient.needs.map((m) => MEDICINES[m].emoji).join(' и ');
 }
 
@@ -57,21 +82,23 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     const missingParts: string[] = [];
     if (!state.hasTyanitolkay) {
       if (africaHealed < africaRequired) {
-        missingParts.push(`вылечите обезьян в Африке (${africaHealed}/${africaRequired}, кл. 13–14)`);
+        missingParts.push(
+          `вылечите обезьянок в Африке (${africaHealed} из ${africaRequired}, клетки 13–14)`
+        );
       }
-      missingParts.push('заберите Тянитолкая на кл. 15');
+      missingParts.push('заберите Тянитолкая на клетке 15');
     }
     const waitingPlayers = state.players.filter((p) => p.position !== 16);
     if (waitingPlayers.length > 0) {
       missingParts.push(
-        `ждём ещё ${waitingPlayers.length} игр. на кл. 16 (${waitingPlayers.map((p) => p.name).join(', ')})`
+        `ждём ещё ${pluralPlayersGenitive(waitingPlayers.length)} на клетке 16 (${waitingPlayers.map((p) => p.name).join(', ')})`
       );
     }
     if (missingParts.length > 0) {
       return {
         tone: 'warn',
         icon: '⏳',
-        text: `До победы осталось: ${missingParts.join(' · ')}.`,
+        text: `До победы осталось: ${missingParts.join(' и ')}.`,
       };
     }
   }
@@ -81,7 +108,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'success',
       icon: '💚',
-      text: `Можно вылечить ${p.emoji} ${p.name}! Нажмите на светящуюся карточку в полосе «Цели»${readyHeal.canFreeHeal && !readyHeal.hasMeds ? ' (дар Айболита)' : ''}.`,
+      text: `Можно вылечить ${p.emoji} ${p.name}! Чтобы вылечить пациента, нажмите на его светящуюся зелёным карточку под полем!`,
     };
   }
 
@@ -89,7 +116,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'warn',
       icon: '🔒',
-      text: `Нужен ключ Бармалея! Открывайте Улики на жёлтых клетках (3, 8, 9) или нажмите «Добыть ключ!» (${state.revealedClues.length}/5 улик).`,
+      text: `Нужен ключ Бармалея! Открывайте Улики на жёлтых клетках (3, 8, 9) или нажмите «Добыть ключ!» (открыто ${state.revealedClues.length} из 5 улик).`,
     };
   }
 
@@ -109,15 +136,15 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     const unhealedHome = state.homePatients.filter((p) => !state.healedPatientIds.includes(p.id));
     if (homeHealed < homeRequired) {
       const list = unhealedHome.map((p) => `${p.name} (${formatNeeds(p)})`).join(', ');
-      missingParts.push(`вылечить: ${list}`);
+      missingParts.push(`вылечить ${pluralBeastsGenitive(homeRequired - homeHealed)}: ${list}`);
     }
     if (medsCount < medsRequired) {
-      missingParts.push(`в Саквояж ещё ${medsRequired - medsCount} л.`);
+      missingParts.push(`положить ещё ${pluralMeds(medsRequired - medsCount)} в Саквояж`);
     }
     return {
       tone: 'warn',
       icon: '⛵',
-      text: `Не отплыть! Не хватает: ${missingParts.join(' и ')}. Добывайте лекарства кнопкой ДЕЛО на кл. 1–4.`,
+      text: `Чтобы отплыть с Пристани, нужно ${missingParts.join(' и ')} — нажмите ДЕЛО на клетках 1–4!`,
     };
   }
 
@@ -136,20 +163,20 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       return {
         tone: 'info',
         icon: '🧭',
-        text: `Собирайте лекарства кнопкой ДЕЛО. Цель дома: ${first.emoji} ${first.name} (${formatNeeds(first)}).`,
+        text: `Добывайте лекарства кнопкой ДЕЛО на клетках 1–4. Пациент дома: ${first.emoji} ${first.name} (${formatNeeds(first)}).`,
       };
     }
     if (medsCount < medsRequired) {
       return {
         tone: 'info',
         icon: '🎒',
-        text: `До отплытия нужно ещё ${medsRequired - medsCount} л. в Саквояж — выполните ДЕЛО.`,
+        text: `Чтобы отплыть с Пристани, положите ещё ${pluralMeds(medsRequired - medsCount)} в Саквояж — нажмите ДЕЛО на клетках 1–4!`,
       };
     }
     return {
       tone: 'success',
       icon: '⛵',
-      text: 'Дом спасён и Саквояж готов! Шагайте на Пристань (кл. 4) и отплывайте в море!',
+      text: 'Звери дома вылечены и Саквояж готов! Шагайте на Пристань (клетка 4) и отплывайте в море!',
     };
   }
 
@@ -159,8 +186,8 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       icon: '🗝️',
       text:
         pos === 6
-          ? 'Внимание: зона Морской бури! Надёжнее идти с Крокодилом или шагать дальше к замку.'
-          : 'Двигайтесь к замку Бармалея (кл. 10). На жёлтых клетках (8, 9) можно добыть Улики тайника!',
+          ? 'Внимание: зона Морской бури! Надёжнее идти с Крокодилом или шагать дальше к замку Бармалея.'
+          : 'Двигайтесь к замку Бармалея (клетка 10). На жёлтых клетках (8 и 9) можно добыть Улики тайника!',
     };
   }
 
@@ -170,7 +197,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       return {
         tone: 'info',
         icon: '🦁',
-        text: 'Здесь Львёнок! Вылечите его любым 1 лекарством (Беда −2) или шагайте в Больницу (кл. 13).',
+        text: 'Здесь Львёнок! Вылечите его любым 1 лекарством (Беда −2) или шагайте в Больницу (клетка 13).',
       };
     }
   }
@@ -182,13 +209,13 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       return {
         tone: 'info',
         icon: '🌴',
-        text: `Лечите обезьянок: ${list}. После лечения заберите Тянитолкая на кл. 15!`,
+        text: `Лечите обезьянок на клетках 13–14: ${list}. После этого заберите Тянитолкая на клетке 15!`,
       };
     }
     return {
       tone: 'success',
       icon: '🦙',
-      text: 'Все обезьянки здоровы! Шагайте на кл. 15, чтобы забрать Тянитолкая!',
+      text: 'Все обезьянки здоровы! Шагайте на клетку 15, чтобы забрать Тянитолкая!',
     };
   }
 
@@ -196,14 +223,14 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'success',
       icon: '🚢',
-      text: 'Тянитолкай с вами! Соберите всю команду на корабле (кл. 16), чтобы начать финальный блиц!',
+      text: 'Тянитолкай с вами! Соберите всю команду на корабле (клетка 16), чтобы начать финальный блиц!',
     };
   }
 
   return {
     tone: 'info',
     icon: '🧭',
-    text: `Ходит ${player.name}: нажмите «ШАГ» чтобы перейти на следующую пуговицу, или «ДЕЛО» для задания.`,
+    text: `Ходит ${player.name}: нажмите «ШАГ» для перехода на соседнюю пуговицу или «ДЕЛО» для задания.`,
   };
 }
 
@@ -220,24 +247,24 @@ export function getCheckpointChecklist(
     return {
       cellId: 4,
       title: 'СТОП! ПРИСТАНЬ',
-      subtitle: 'Условия отплытия на клетки 5+',
+      subtitle: 'Условия отплытия на клетки 5 и далее',
       unlocked: isPierUnlocked(state),
       items: [
         {
           ok: homeHealed >= homeReq,
-          label: `Пациенты Дома вылечены (${homeHealed}/${homeReq})`,
+          label: `Звери дома вылечены (${homeHealed} из ${homeReq})`,
           hint:
             homeHealed >= homeReq
               ? 'Все домашние звери здоровы!'
-              : `Осталось: ${unhealed.map((p) => `${p.emoji} ${p.name} (${formatNeeds(p)})`).join(', ')}`,
+              : `Осталось вылечить: ${unhealed.map((p) => `${p.emoji} ${p.name} (${formatNeeds(p)})`).join(', ')}`,
         },
         {
           ok: medsCount >= medsReq,
-          label: `Лекарств в Саквояже (${medsCount}/${medsReq})`,
+          label: `В саквояже: ${medsCount} из ${medsReq} лекарств`,
           hint:
             medsCount >= medsReq
-              ? 'Запас в дорогу собран!'
-              : `Нажмите «ДЕЛО» на кл. 1–4, чтобы добрать ещё ${medsReq - medsCount} л.`,
+              ? 'Запас лекарств в дорогу собран!'
+              : `Нажмите «ДЕЛО» на клетках 1–4, чтобы положить ещё ${pluralMeds(medsReq - medsCount)}.`,
         },
       ],
     };
@@ -247,22 +274,22 @@ export function getCheckpointChecklist(
     return {
       cellId: 10,
       title: 'СТОП! КЛЮЧ БАРМАЛЕЯ',
-      subtitle: 'Условия прохода к Обезьяньему мосту (кл. 11+)',
+      subtitle: 'Условия прохода к Обезьяньему мосту (клетка 11 и далее)',
       unlocked: state.keyStolen,
       items: [
         {
           ok: state.keySolved,
-          label: `Тайник разгадан (${state.revealedClues.length}/5 улик)`,
+          label: `Тайник разгадан (открыто ${state.revealedClues.length} из 5 улик)`,
           hint: state.keySolved
             ? 'Тайник найден!'
-            : 'Открывайте Улики на жёлтых клетках (3, 8, 9) или угадайте на кл. 10.',
+            : 'Открывайте Улики на жёлтых клетках (3, 8, 9) или угадайте на клетке 10.',
         },
         {
           ok: state.keyStolen,
           label: 'Ключ тихо выкраден у спящего Бармалея',
           hint: state.keyStolen
             ? 'Решётка открыта — можно идти на мост!'
-            : 'Встаньте на кл. 10 и нажмите «Добыть ключ!» для мини-игры тишины.',
+            : 'Встаньте на клетку 10 и нажмите «Добыть ключ!» для мини-игры тишины.',
         },
       ],
     };
@@ -272,15 +299,15 @@ export function getCheckpointChecklist(
     return {
       cellId: 11,
       title: 'СТОП! ОБЕЗЬЯНИЙ МОСТ',
-      subtitle: 'Условия переправы в джунгли (кл. 12+)',
+      subtitle: 'Условия переправы в джунгли (клетка 12 и далее)',
       unlocked: state.bridgeCrossed,
       items: [
         {
           ok: state.bridgeCrossed,
-          label: `Живой мост из обезьянок построен (${state.balance.bridgeLinks} зв.)`,
+          label: `Живой мост из обезьянок построен (${pluralLinks(state.balance.bridgeLinks)})`,
           hint: state.bridgeCrossed
             ? 'Мост натянут — дорога в джунгли свободна!'
-            : 'Встаньте на кл. 11 и нажмите «Построить мост!» (Чичи строит сразу).',
+            : 'Встаньте на клетку 11 и нажмите «Построить мост!» (Обезьянка Чичи строит сразу).',
         },
       ],
     };
@@ -299,22 +326,22 @@ export function getCheckpointChecklist(
     items: [
       {
         ok: africaHealed >= africaReq,
-        label: `Обезьянки в Африке вылечены (${africaHealed}/${africaReq})`,
+        label: `Обезьянки в Африке вылечены (${africaHealed} из ${africaReq})`,
         hint:
           africaHealed >= africaReq
-            ? 'Все больные в джунглях здоровы!'
-            : `Лечите на кл. 13–14: ${unhealedAfrica.map((p) => `${p.emoji} ${p.name}`).join(', ')}`,
+            ? 'Все больные звери в джунглях здоровы!'
+            : `Лечите на клетках 13–14: ${unhealedAfrica.map((p) => `${p.emoji} ${p.name}`).join(', ')}`,
       },
       {
         ok: state.hasTyanitolkay,
-        label: 'Тянитолкай спасён (кл. 15)',
+        label: 'Тянитолкай спасён (клетка 15)',
         hint: state.hasTyanitolkay
           ? 'Тянитолкай на борту!'
           : 'После лечения обезьянок зайдите на пуговицу №15.',
       },
       {
         ok: allOn16,
-        label: `Вся команда на корабле (${state.players.length - missingPlayers.length}/${state.players.length})`,
+        label: `Вся команда на корабле (${state.players.length - missingPlayers.length} из ${state.players.length})`,
         hint: allOn16
           ? 'Все в сборе — жмите «Финальный блиц!»'
           : `Ещё в пути: ${missingPlayers.join(', ')}`,
