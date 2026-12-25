@@ -160,7 +160,7 @@ export function playVictoryFanfare(): void {
   });
 }
 
-/** Gentle low double tone for mistake / defeat */
+/** Gentle low double tone for mistake */
 export function playOopsTone(): void {
   const ctx = getCtx();
   if (!ctx) return;
@@ -179,3 +179,33 @@ export function playOopsTone(): void {
     osc.stop(start + 0.24);
   });
 }
+
+/** Playful comic pirate "Ha-ha-ha-ha!" staccato laugh for Barmaley defeat screen */
+export function playBarmaleyLaugh(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = [392, 349.23, 311.13, 261.63, 220];
+  notes.forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1150, now);
+
+    const start = now + i * 0.13;
+    osc.frequency.setValueAtTime(freq * 1.08, start);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.88, start + 0.1);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(0.12, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.115);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + 0.12);
+  });
+}
+

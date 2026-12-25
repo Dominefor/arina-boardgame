@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import {
+  Anchor,
   BookOpen,
   Compass,
-  Eye,
   Footprints,
   HelpCircle,
   History,
@@ -16,6 +16,8 @@ import {
 import { BOARD_CELLS, HERO_MAP, MEDICINES } from '../game/data';
 import { getSmartNavigatorHint } from '../game/navigator';
 import {
+  canSailOffPierTogether,
+  canUseUrgentDash,
   getAfricaHealedCount,
   getHealablePatientsAtCell,
   getHomeHealedCount,
@@ -24,6 +26,7 @@ import {
 import type { GameState, MedicineId, PatientDef } from '../game/types';
 import { ClothespinToken } from './CraftIcons';
 import { SatchelDiscardModal } from './GameCeremonyModals';
+import { BarmaleyPortrait, type BarmaleyMood, TyanitolkayPortrait } from './StoryCharacters';
 import { SuitcaseDiorama } from './SuitcaseDiorama';
 
 interface BoardViewProps {
@@ -32,6 +35,8 @@ interface BoardViewProps {
   onToggleStepMode: () => void;
   onMoveToCell: (cellId: number, buddyPlayerId?: number | null) => void;
   onDrawTask: () => void;
+  onUrgentDash: () => void;
+  onSailOffPierTogether: () => void;
   onEndTurn: () => void;
   onUseCouncil: () => void;
   onOpenNotebook: () => void;
@@ -39,10 +44,10 @@ interface BoardViewProps {
   onOpenHistory: () => void;
   onOpenKeyMinigame: () => void;
   onOpenBridgeMinigame: () => void;
-  onOpenBumbaScout: () => void;
+  onOpenHeroSuperpower: () => void;
   onOpenCheckpoint: (cellId: 4 | 10 | 11 | 16) => void;
   onDiscardMed: (slotIndex: number) => void;
-  onDirectHeal: (patient: PatientDef, useFreeAybolit: boolean, wildcardMed?: MedicineId) => void;
+  onDirectHeal: (patient: PatientDef, useMiracleRecipe: boolean, wildcardMed?: MedicineId) => void;
   onStartFinalBlitz: () => void;
   // Sandbox helpers
   onSandboxMoveActive: (cellId: number) => void;
@@ -59,6 +64,8 @@ export function BoardView({
   onToggleStepMode,
   onMoveToCell,
   onDrawTask,
+  onUrgentDash,
+  onSailOffPierTogether,
   onEndTurn,
   onUseCouncil,
   onOpenNotebook,
@@ -66,7 +73,7 @@ export function BoardView({
   onOpenHistory,
   onOpenKeyMinigame,
   onOpenBridgeMinigame,
-  onOpenBumbaScout,
+  onOpenHeroSuperpower,
   onOpenCheckpoint,
   onDiscardMed,
   onDirectHeal,
@@ -87,7 +94,10 @@ export function BoardView({
   const homeDone = homeHealed >= state.balance.pierPatientsRequired;
 
   const [pendingStepCell, setPendingStepCell] = useState<number | null>(null);
-  const [lionModalPatient, setLionModalPatient] = useState<PatientDef | null>(null);
+  const [lionModalPatient, setLionModalPatient] = useState<{
+    patient: PatientDef;
+    canMiracleHeal: boolean;
+  } | null>(null);
   const [discardSlot, setDiscardSlot] = useState<{ idx: number; med: MedicineId } | null>(null);
   const [healedToast, setHealedToast] = useState<string | null>(null);
 
@@ -111,26 +121,36 @@ export function BoardView({
   };
 
   const troubleMax = state.balance.troubleMax;
-  // Position clothespin over exact active circle (1..max or 0..max)
   const troublePct = ((state.trouble + 0.5) / (troubleMax + 1)) * 100;
+  const barmaleyMood: BarmaleyMood =
+    state.trouble <= 3
+      ? 'sleeping'
+      : state.trouble <= 7
+        ? 'frowning'
+        : state.trouble < troubleMax
+          ? 'grinning'
+          : 'laughing';
 
   const healableMap = new Map(
     getHealablePatientsAtCell(state, activePlayer).map((entry) => [entry.patient.id, entry])
   );
 
-  // Show only active stage patients + bonus Lion Cub in one sleek strip
   const stagePatients: PatientDef[] = !homeDone
     ? [...state.homePatients, state.lionPatient]
     : [...state.africaPatients, state.lionPatient];
 
-  const canUseBumbaScout =
-    activePlayer.heroId === 'bumba' &&
-    activePlayer.bumbaScoutedTurn !== state.turnNumber;
+  const showUrgentDash = canUseUrgentDash(state);
+  const showSailTogether = canSailOffPierTogether(state);
   const canFinishBlitz =
     state.hasTyanitolkay && state.players.every((p) => p.position === 16);
 
-  const triggerHeal = (patient: PatientDef, useFreeAybolit: boolean, wildcardMed?: MedicineId) => {
-    onDirectHeal(patient, useFreeAybolit, wildcardMed);
+  // Heroes with an actively clickable Superpower button from BoardView
+  const hasClickableSuperpower = ['bumba', 'chichi', 'crocodile', 'karudo'].includes(
+    activePlayer.heroId
+  );
+
+  const triggerHeal = (patient: PatientDef, useMiracleRecipe: boolean, wildcardMed?: MedicineId) => {
+    onDirectHeal(patient, useMiracleRecipe, wildcardMed);
     setHealedToast(`${patient.emoji} ${patient.name} — Здоров!`);
     window.setTimeout(() => setHealedToast(null), 1500);
   };
@@ -138,15 +158,15 @@ export function BoardView({
   const handlePatientBadgeClick = (patient: PatientDef) => {
     const info = healableMap.get(patient.id);
     if (!info) return;
-    if (info.canFreeHeal && !info.hasMeds) {
+    if (info.canMiracleHeal && !info.hasMeds) {
       triggerHeal(patient, true);
       return;
     }
     if (patient.isWildcard && info.hasMeds) {
-      if (state.satchel.length === 1) {
+      if (state.satchel.length === 1 && !info.canMiracleHeal) {
         triggerHeal(patient, false, state.satchel[0]);
       } else {
-        setLionModalPatient(patient);
+        setLionModalPatient({ patient, canMiracleHeal: info.canMiracleHeal });
       }
       return;
     }
@@ -154,7 +174,7 @@ export function BoardView({
       triggerHeal(patient, false);
       return;
     }
-    if (info.canFreeHeal) {
+    if (info.canMiracleHeal) {
       triggerHeal(patient, true);
     }
   };
@@ -170,40 +190,38 @@ export function BoardView({
           : 'bg-[#F5ECD7] border-[#C9AE83] text-[#4A3621]';
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-4 pt-1 pb-28 lg:pb-[66px] space-y-1.5">
+    <div className="max-w-[1220px] mx-auto px-2.5 sm:px-4 pt-1 pb-28 lg:pb-[66px] space-y-1.5">
       {/* ================= TIER 1: КРЫШКА ЧЕМОДАНА ================= */}
-      <section className="cardboard-surface rounded-3xl px-3 py-1.5 sm:px-4 sm:py-1.5">
-        {/* Trouble Meter on twine rope with wooden clothespin */}
-        <div className="relative flex items-center justify-between gap-2 mb-0.5">
+      <section className="cardboard-surface rounded-3xl px-3 py-1.5 sm:px-4 sm:py-2">
+        <div className="relative flex flex-wrap items-center justify-between gap-2 mb-0.5">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="bg-[#FFFBF0] border border-[#9C7D53] rounded-md px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-[#3B2A1A] shadow-sm whitespace-nowrap">
+            <span className="bg-[#FFFBF0] border border-[#9C7D53] rounded-md px-2.5 py-0.5 text-xs font-extrabold text-[#3B2A1A] shadow-sm whitespace-nowrap">
               ШКАЛА БЕДЫ
             </span>
-            <span className="text-[11px] sm:text-xs font-extrabold text-[#3B2A1A] tabular-nums">
+            <span className="text-xs sm:text-sm font-extrabold text-[#3B2A1A] tabular-nums">
               {state.trouble} из {troubleMax}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#3B2A1A] whitespace-nowrap">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#3B2A1A] whitespace-nowrap">
             <span>
               {homeDone
                 ? `В Африке вылечено: ${africaHealed} из ${state.africaPatients.length}`
                 : `Дома вылечено: ${homeHealed} из ${state.balance.pierPatientsRequired}`}
             </span>
             {state.hasTyanitolkay && (
-              <span className="bg-[#E6F6EC] border border-[#2F7A49] text-[#173A24] rounded-md px-1.5 py-0.5 text-[10px] font-extrabold">
-                🦙 Тянитолкай
+              <span className="bg-[#E6F6EC] border-2 border-[#2F7A49] text-[#173A24] rounded-xl px-2 py-0.5 text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm">
+                <TyanitolkayPortrait className="w-6 h-4 shrink-0" />
+                <span>Тянитолкай с нами!</span>
               </span>
             )}
           </div>
         </div>
 
         <div className="relative pt-3.5 pb-0.5 px-0.5">
-          {/* Twine rope behind circles */}
           <div
-            className="absolute left-3 right-3 top-[25px] sm:top-[27px] h-[2px] bg-[#6E4A27]/65 rounded-full pointer-events-none"
+            className="absolute left-3 right-3 top-[27px] sm:top-[29px] h-[2px] bg-[#6E4A27]/65 rounded-full pointer-events-none"
             aria-hidden="true"
           />
-          {/* Animated wooden clothespin */}
           <div
             className="absolute top-0 z-20 -translate-x-1/2 transition-all duration-500 ease-out pointer-events-none"
             style={{ left: `calc(2px + ${troublePct / 100} * (100% - 4px))` }}
@@ -213,18 +231,39 @@ export function BoardView({
           </div>
 
           <div
-            className="grid gap-1 relative z-10"
+            className="grid gap-1 relative z-10 items-center"
             style={{ gridTemplateColumns: `repeat(${troubleMax + 1}, minmax(0, 1fr))` }}
           >
             {Array.from({ length: troubleMax + 1 }, (_, num) => {
               const isActive = num === state.trouble;
+              const isBarmaleySlot = num === troubleMax;
               let bg = 'bg-[#EED9B3] text-[#3B2A1A] border-[#9E784B]';
-              if (num >= 11) bg = 'bg-[#D64032] text-[#FFF8EA] border-[#7D2219]';
+              if (num >= 11 || isBarmaleySlot) bg = 'bg-[#D64032] text-[#FFF8EA] border-[#7D2219]';
               else if (num >= 8) bg = 'bg-[#E77F24] text-[#3B2A1A] border-[#9A4E0C]';
+
+              if (isBarmaleySlot) {
+                return (
+                  <div key={num} className="flex justify-center">
+                    <div
+                      title={`Бармалей (клетка поражения ${num})`}
+                      aria-label={`Бармалей на делении ${num}`}
+                      className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border-2 shadow-sm transition-transform bg-[#D64032] border-[#7D2219] ${
+                        isActive ? 'scale-112 ring-2 ring-[#FFF8EA]' : 'opacity-95'
+                      }`}
+                    >
+                      <BarmaleyPortrait mood={barmaleyMood} className="w-7 h-7 sm:w-9 sm:h-9" />
+                      <span className="absolute -bottom-1 -right-1 rounded-full bg-[#3B2A1A] text-[#FFF8EA] border border-[#FFF8EA] px-1 text-[9px] leading-tight font-extrabold tabular-nums">
+                        {num}
+                      </span>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div key={num} className="flex justify-center">
                   <div
-                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-extrabold tabular-nums border-2 shadow-sm transition-transform ${bg} ${
+                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-[11px] sm:text-xs font-extrabold tabular-nums border-2 shadow-sm transition-transform ${bg} ${
                       isActive ? 'scale-112 ring-2 ring-[#FFF8EA]' : 'opacity-95'
                     }`}
                   >
@@ -237,9 +276,9 @@ export function BoardView({
         </div>
 
         {/* Satchel 4 white felt circles + compact chips */}
-        <div className="mt-1 pt-1 border-t border-dashed border-[#6E4A27]/35 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <span className="bg-[#FFFBF0] border border-[#9C7D53] rounded-md px-1.5 py-0.5 text-[10px] font-extrabold text-[#3B2A1A] shadow-sm whitespace-nowrap">
+        <div className="mt-1 pt-1.5 border-t border-dashed border-[#6E4A27]/35 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="bg-[#FFFBF0] border border-[#9C7D53] rounded-md px-2 py-0.5 text-[11px] font-extrabold text-[#3B2A1A] shadow-sm whitespace-nowrap">
               САКВОЯЖ
             </span>
             <div className="flex items-center gap-1.5">
@@ -253,9 +292,9 @@ export function BoardView({
                     title={`${med.name} — нажмите, чтобы сбросить`}
                     aria-label={`${med.name}: сбросить`}
                     onClick={() => setDiscardSlot({ idx: slotIdx, med: medId })}
-                    className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center border-2 bg-[#FFFDF8] border-[#7A5833] shadow-sm hover:border-[#C93F32] hover:scale-105 active:scale-95 transition cursor-pointer"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border-2 bg-[#FFFDF8] border-[#7A5833] shadow-sm hover:border-[#C93F32] hover:scale-105 active:scale-95 transition cursor-pointer"
                   >
-                    <span className="text-base sm:text-lg leading-none" aria-hidden="true">
+                    <span className="text-lg sm:text-xl leading-none" aria-hidden="true">
                       {med.emoji}
                     </span>
                   </button>
@@ -263,7 +302,7 @@ export function BoardView({
                   <div
                     key={slotIdx}
                     title="Пустая лунка"
-                    className="w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center border-2 bg-[#F3EDE0]/85 border-dashed border-[#8E714B]/60"
+                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border-2 bg-[#F3EDE0]/85 border-dashed border-[#8E714B]/60"
                   >
                     <span className="w-1.5 h-1.5 rounded-full bg-[#BFA682]/60" aria-hidden="true" />
                   </div>
@@ -303,7 +342,7 @@ export function BoardView({
               className="rounded-xl bg-[#FFFBF0] text-[#3B2A1A] hover:bg-[#F5EBD6] border border-[#9C7D53] px-2.5 py-1 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap min-h-[34px] cursor-pointer shadow-sm"
             >
               <BookOpen className="w-3.5 h-3.5 text-[#8C5A32]" />
-              Улики ({state.revealedClues.length}/5)
+              Улики ({state.revealedClues.length} из 5)
             </button>
 
             <button
@@ -329,7 +368,7 @@ export function BoardView({
         onOpenCheckpoint={onOpenCheckpoint}
       />
 
-      {/* Compact Horizontal Patients Strip (clickable to heal right away!) */}
+      {/* Compact Horizontal Patients Strip (clickable to heal for 0 actions!) */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         <span className="text-[11px] font-extrabold text-[#6E553B] whitespace-nowrap shrink-0 pl-1">
           {homeDone ? 'Пациенты в Африке:' : 'Пациенты дома:'}
@@ -337,7 +376,7 @@ export function BoardView({
         {stagePatients.map((patient) => {
           const healed = state.healedPatientIds.includes(patient.id);
           const info = healableMap.get(patient.id);
-          const canHealNow = Boolean(!healed && info && (info.hasMeds || info.canFreeHeal));
+          const canHealNow = Boolean(!healed && info && (info.hasMeds || info.canMiracleHeal));
 
           return (
             <button
@@ -364,18 +403,21 @@ export function BoardView({
                   </p>
                 ) : patient.isWildcard ? (
                   <p className="text-[10px] font-bold text-[#2F7A49] whitespace-nowrap">
-                    {canHealNow ? 'Лечить! (−2)' : '1 любое лекарство · клетка 12'}
+                    {canHealNow ? 'Лечить! (Беда −2)' : '1 любое лекарство · клетка 12'}
                   </p>
                 ) : (
-                  <div className="flex items-center gap-0.5 text-[11px]">
+                  <div className="flex items-center gap-1 text-[11px] flex-wrap">
                     {patient.needs.map((med, i) => (
                       <span key={`${med}-${i}`} title={MEDICINES[med].name}>
                         {MEDICINES[med].emoji}
                       </span>
                     ))}
+                    <span className="text-[10px] font-bold text-[#7A5833] whitespace-nowrap">
+                      · {patient.zone === 'home' ? 'клетки 1–4' : 'клетки 13–15'}
+                    </span>
                     {canHealNow && (
-                      <span className="ml-1 rounded-md bg-[#2F7A49] text-white px-1.5 py-0.5 text-[9.5px] font-extrabold whitespace-nowrap">
-                        {info?.canFreeHeal && !info.hasMeds ? 'Дар!' : 'Лечить! (1⚡)'}
+                      <span className="ml-0.5 rounded-md bg-[#2F7A49] text-white px-1.5 py-0.5 text-[9.5px] font-extrabold whitespace-nowrap">
+                        {info?.canMiracleHeal && !info.hasMeds ? 'Чудо-рецепт!' : 'Вылечить!'}
                       </span>
                     )}
                   </div>
@@ -389,7 +431,7 @@ export function BoardView({
       {/* ================= TIER 3: НИЖНЯЯ ПАНЕЛЬ АКТИВНОГО ХОДА ================= */}
       <section className="stitched-card rounded-3xl px-3.5 py-2 sm:px-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          {/* Active Hero compact identity */}
+          {/* Active Hero compact identity + Superpower status */}
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-10 h-10 rounded-2xl flex items-center justify-center text-2xl shrink-0 border-2 shadow-sm"
@@ -409,7 +451,7 @@ export function BoardView({
                 </span>
               </div>
               <p className="text-[11px] text-[#6E553B] truncate">
-                {activeHero.powerShort}
+                {activeHero.passiveTitle}: {activeHero.passiveDesc}
               </p>
             </div>
             {/* Energy Bolts */}
@@ -427,7 +469,7 @@ export function BoardView({
             </div>
           </div>
 
-          {/* 3 Primary Turn Buttons */}
+          {/* Primary Turn Buttons */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -436,7 +478,7 @@ export function BoardView({
                 setPendingStepCell(null);
                 onToggleStepMode();
               }}
-              className={`flex-1 sm:flex-initial rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] border-2 transition whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] border-2 transition whitespace-nowrap ${
                 stepMode && state.actionsLeft > 0
                   ? 'bg-[#F2C94C] text-[#3B2A1A] border-[#7A5618] shadow-[0_2px_0_#7A5618]'
                   : 'btn-secondary-craft'
@@ -453,11 +495,25 @@ export function BoardView({
                 setPendingStepCell(null);
                 onDrawTask();
               }}
-              className="flex-1 sm:flex-initial btn-primary-craft rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] whitespace-nowrap"
+              className="flex-1 sm:flex-initial btn-primary-craft rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4" />
               ДЕЛО
             </button>
+
+            {showUrgentDash && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingStepCell(null);
+                  onUrgentDash();
+                }}
+                className="rounded-xl bg-[#FDE8D0] text-[#7A340E] border-2 border-[#C86D2E] px-2.5 py-2 text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer min-h-[42px] whitespace-nowrap hover:brightness-95"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#C86D2E]" />
+                Срочный рывок (+1 ⚡ / +1 Беды)
+              </button>
+            )}
 
             <button
               type="button"
@@ -465,7 +521,7 @@ export function BoardView({
                 setPendingStepCell(null);
                 onEndTurn();
               }}
-              className={`flex-1 sm:flex-initial rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
                 state.actionsLeft === 0 ? 'btn-emerald-craft' : 'btn-secondary-craft'
               }`}
             >
@@ -475,31 +531,55 @@ export function BoardView({
           </div>
         </div>
 
-        {/* Smart Navigator one-line contextual hint */}
-        <div
-          className={`mt-1.5 rounded-xl border px-2.5 py-1 flex items-start gap-2 text-[11px] sm:text-xs font-bold leading-snug ${navToneCls}`}
-          role="status"
-        >
-          <span className="shrink-0 text-sm leading-none mt-0.5" aria-hidden="true">
-            {navHint.icon}
-          </span>
-          <span>{navHint.text}</span>
+        {/* Smart Navigator + Superpower bar */}
+        <div className="mt-1.5 flex flex-col sm:flex-row sm:items-center gap-1.5">
+          <div
+            className={`flex-1 rounded-xl border px-2.5 py-1 flex items-start gap-2 text-[11px] sm:text-xs font-bold leading-snug ${navToneCls}`}
+            role="status"
+          >
+            <span className="shrink-0 text-sm leading-none mt-0.5" aria-hidden="true">
+              {navHint.icon}
+            </span>
+            <span>{navHint.text}</span>
+          </div>
+
+          {/* Hero 1-per-game Superpower chip/button */}
+          {activePlayer.superUsed ? (
+            <span className="rounded-xl bg-[#EDE3D1] border border-[#C9AE83] px-2.5 py-1 text-[11px] font-bold text-[#7A6247] whitespace-nowrap shrink-0 text-center">
+              Суперсила использована
+            </span>
+          ) : hasClickableSuperpower ? (
+            <button
+              type="button"
+              onClick={onOpenHeroSuperpower}
+              className="rounded-xl bg-[#F2C94C] text-[#3B2A1A] border-2 border-[#8F6A10] px-2.5 py-1 text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer hover:brightness-105"
+            >
+              ✨ {activeHero.superTitle}
+            </button>
+          ) : (
+            <span
+              title={activeHero.superDesc}
+              className="rounded-xl bg-[#FDF3DF] border border-[#D9A74A] px-2.5 py-1 text-[11px] font-extrabold text-[#5C3A14] whitespace-nowrap shrink-0 text-center"
+            >
+              ✨ {activeHero.superTitle} (готова)
+            </span>
+          )}
         </div>
 
-        {/* Contextual special buttons (only shown when actually usable!) */}
-        {(canUseBumbaScout ||
+        {/* Contextual special buttons (Sail together, Key, Bridge, Final Blitz) */}
+        {(showSailTogether ||
           (activePlayer.position === 10 && !state.keyStolen) ||
           (activePlayer.position === 11 && !state.bridgeCrossed) ||
           canFinishBlitz) && (
-          <div className="mt-2 pt-2 border-t border-dashed border-[#C9AE83] flex flex-wrap gap-1.5">
-            {canUseBumbaScout && (
+          <div className="mt-1.5 pt-1.5 border-t border-dashed border-[#C9AE83] flex flex-wrap gap-1.5">
+            {showSailTogether && (
               <button
                 type="button"
-                onClick={onOpenBumbaScout}
-                className="btn-secondary-craft rounded-xl px-3 py-1.5 text-xs font-bold flex items-center gap-1 cursor-pointer min-h-[38px]"
+                onClick={onSailOffPierTogether}
+                className="btn-emerald-craft rounded-xl px-3 py-1.5 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer min-h-[38px]"
               >
-                <Eye className="w-3.5 h-3.5 text-[#6C548E]" />
-                Разведка Бумбы
+                <Anchor className="w-3.5 h-3.5" />
+                Отплыть всей командой на клетку 5!
               </button>
             )}
             {activePlayer.position === 10 && !state.keyStolen && (
@@ -519,7 +599,9 @@ export function BoardView({
                 className="btn-emerald-craft rounded-xl px-3 py-1.5 text-xs font-extrabold flex items-center gap-1 cursor-pointer min-h-[38px]"
               >
                 <Compass className="w-3.5 h-3.5" />
-                {activePlayer.heroId === 'chichi' ? 'Мост Чичи (сразу!)' : 'Построить мост!'}
+                {activePlayer.heroId === 'chichi' && !activePlayer.superUsed
+                  ? 'Тропинка Чичи (сразу!)'
+                  : 'Построить мост!'}
               </button>
             )}
             {canFinishBlitz && (
@@ -536,9 +618,9 @@ export function BoardView({
 
         {/* Inline Buddy Hitchhiker Prompt */}
         {pendingStepCell !== null && (
-          <div className="mt-2.5 rounded-2xl bg-[#FDF3DF] border-2 border-[#D9A74A] p-2.5">
+          <div className="mt-2 rounded-2xl bg-[#FDF3DF] border-2 border-[#D9A74A] p-2.5">
             <p className="text-xs font-extrabold text-[#3B2A1A] mb-1.5">
-              Взять 1 попутчика на пуговицу №{pendingStepCell}?
+              Взять 1 попутчика на клетку {pendingStepCell}?
             </p>
             <div className="flex flex-wrap gap-1.5">
               {sameCellFriends.map((friend) => (
@@ -591,7 +673,7 @@ export function BoardView({
       {lionModalPatient && (
         <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" className="stitched-card rounded-3xl w-full max-w-sm p-5 text-center animate-card-reveal">
-            <p className="text-3xl mb-1">{lionModalPatient.emoji}</p>
+            <p className="text-3xl mb-1">{lionModalPatient.patient.emoji}</p>
             <h3 className="font-display text-lg font-extrabold text-[#3B2A1A]">
               Чем вылечить Львёнка?
             </h3>
@@ -604,7 +686,7 @@ export function BoardView({
                   key={`${med}-${i}`}
                   type="button"
                   onClick={() => {
-                    triggerHeal(lionModalPatient, false, med);
+                    triggerHeal(lionModalPatient.patient, false, med);
                     setLionModalPatient(null);
                   }}
                   className="btn-emerald-craft rounded-xl px-3 py-2 text-xs font-extrabold cursor-pointer"
@@ -612,6 +694,18 @@ export function BoardView({
                   {MEDICINES[med].emoji} {MEDICINES[med].name}
                 </button>
               ))}
+              {lionModalPatient.canMiracleHeal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHeal(lionModalPatient.patient, true);
+                    setLionModalPatient(null);
+                  }}
+                  className="btn-primary-craft rounded-xl px-3 py-2 text-xs font-extrabold cursor-pointer"
+                >
+                  👨‍⚕️ Чудо-рецепт (бесплатно!)
+                </button>
+              )}
             </div>
             <button
               type="button"

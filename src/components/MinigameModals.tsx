@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Eye,
   KeyRound,
+  MessageCircle,
   Shield,
   Volume2,
   VolumeX,
@@ -12,9 +13,12 @@ import {
 import {
   FINAL_BLITZ_QUESTIONS,
   HIDEOUTS,
+  MEDICINE_LIST,
   MEDICINES,
+  STORM_QUESTIONS,
   SWALLOW_CIPHER_WORDS,
 } from '../game/data';
+import { getMischiefZoneByCell, getMischiefZoneLabel, getMischiefZoneText } from '../game/rules';
 import { playCardFlip, playHealChord, playOopsTone, playVictoryFanfare } from '../game/sound';
 import type {
   GameState,
@@ -22,6 +26,7 @@ import type {
   MedicineId,
   MischiefDef,
 } from '../game/types';
+import { BarmaleyPortrait, BarmaleySleepingScene } from './StoryCharacters';
 
 /* =========================================================
    1. Detective Notebook Modal
@@ -145,8 +150,9 @@ export function CheatSheetModal({ onClose }: { onClose: () => void }) {
         <div className="rounded-2xl bg-[#F5ECD7] border border-[#DFC9A4] p-3 mb-3 space-y-1.5 text-xs text-[#3B2A1A]">
           <p className="font-extrabold text-sm">В свой ход у тебя 2 действия (⚡⚡):</p>
           <p>• <strong>ШАГ (1 ⚡):</strong> перейди на соседнюю пуговицу. На 3+ игроках можно бесплатно взять 1 попутчика.</p>
-          <p>• <strong>ДЕЛО (1 ⚡):</strong> вытяни карту Задания. За успех возьми 1 лекарство, вылечи пациента на клетке или открой Улику на жёлтой пуговице.</p>
-          <p>• <strong>Конец хода:</strong> открывается 1 карта КОЗНИ и двигает прищепку Беды.</p>
+          <p>• <strong>ДЕЛО (1 ⚡):</strong> вытяни карту Задания. За успех возьми лекарство (на Огороде впервые — сразу 2!) или открой Улику на жёлтой пуговице.</p>
+          <p>• <strong>ЛЕЧЕНИЕ (0 ⚡):</strong> нажми на пациента в своей зоне, когда собраны нужные лекарства!</p>
+          <p>• <strong>Срочный рывок:</strong> когда действия кончились, 1 раз за ход можно взять +1 действие ценой Беды +1.</p>
         </div>
 
         <h3 className="font-display text-sm font-extrabold text-[#3B2A1A] mb-2">
@@ -184,23 +190,38 @@ export function CheatSheetModal({ onClose }: { onClose: () => void }) {
    ========================================================= */
 export function MischiefModal({
   card,
+  playerPosition,
   shieldHeroName,
+  canAvvaSuperCancel,
   satchel,
+  onAvvaSuperCancel,
   onApply,
   onClose,
 }: {
   card: MischiefDef;
+  playerPosition: number;
   shieldHeroName: string | null;
+  canAvvaSuperCancel: boolean;
   satchel: MedicineId[];
-  onApply: (choice: 'default' | 'drop_med' | 'trouble_plus2', medIndex?: number) => void;
+  onAvvaSuperCancel: () => void;
+  onApply: (
+    choice: 'default' | 'drop_med' | 'trouble_plus2' | 'reward_med' | 'reward_trouble',
+    param?: number | MedicineId
+  ) => void;
   onClose: () => void;
 }) {
   const [resolved, setResolved] = useState(false);
+  const zoneKey = getMischiefZoneByCell(playerPosition);
+  const zoneLabel = getMischiefZoneLabel(zoneKey);
+  const zoneText = getMischiefZoneText(card, playerPosition);
 
-  const handleResolve = (choice: 'default' | 'drop_med' | 'trouble_plus2', medIndex?: number) => {
+  const handleResolve = (
+    choice: 'default' | 'drop_med' | 'trouble_plus2' | 'reward_med' | 'reward_trouble',
+    param?: number | MedicineId
+  ) => {
     if (resolved) return;
     setResolved(true);
-    onApply(choice, medIndex);
+    onApply(choice, param);
     onClose();
   };
 
@@ -213,20 +234,56 @@ export function MischiefModal({
           card.goodEvent ? 'bg-[#F0FAF3]' : 'bg-[#FFF5F2]'
         }`}
       >
-        <p className="text-xs font-bold text-[#8C5A32] uppercase tracking-wide mb-1">
-          {card.goodEvent ? 'Добрая весть!' : 'Карта КОЗНИ'}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <p className="text-xs font-bold text-[#8C5A32] uppercase tracking-wide">
+            {card.goodEvent ? 'Добрая весть!' : 'Карта КОЗНИ'}
+          </p>
+          <span className="rounded-lg bg-[#F5ECD7] border border-[#C9AE83] px-2 py-0.5 text-[10px] font-extrabold text-[#6E553B]">
+            {zoneLabel}
+          </span>
+        </div>
         <h2 className="font-display text-xl font-extrabold text-[#3B2A1A] mb-2">
           {card.title}
         </h2>
         <p className="text-sm text-[#3B2A1A] leading-relaxed bg-[#FFFDF8] rounded-2xl p-3.5 border border-[#DFC9A4]">
-          {card.text}
+          {zoneText}
         </p>
 
         {shieldHeroName ? (
           <div className="mt-4 rounded-2xl bg-[#E6F4EB] border-2 border-[#3C8D5B] p-3 text-sm font-bold text-[#173A24] flex items-center gap-2">
             <Shield className="w-5 h-5 text-[#2F7A49] shrink-0" />
             <span>{shieldHeroName} отменяет эту кознь! Беда не сдвигается.</span>
+          </div>
+        ) : card.rewardMedicine ? (
+          <div className="mt-4 space-y-2">
+            {satchel.length < 4 ? (
+              <>
+                <p className="text-xs font-bold text-[#173A24]">
+                  Выберите 1 лекарство в Саквояж ({satchel.length} из 4):
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {MEDICINE_LIST.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => handleResolve('reward_med', m.id)}
+                      className="btn-emerald-craft rounded-xl px-3 py-2 text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span className="text-base">{m.emoji}</span>
+                      <span>{m.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleResolve('reward_trouble')}
+                className="btn-emerald-craft rounded-xl w-full py-3 text-sm font-extrabold cursor-pointer min-h-[46px]"
+              >
+                Саквояж полон — снизить Беду на −1!
+              </button>
+            )}
           </div>
         ) : card.choiceDropMedicine ? (
           <div className="mt-4 space-y-2">
@@ -250,24 +307,44 @@ export function MischiefModal({
               onClick={() => handleResolve('trouble_plus2')}
               className="btn-primary-craft rounded-xl w-full py-2.5 text-sm font-extrabold cursor-pointer min-h-[44px]"
             >
-              Подвинуть Беду на +2
+              Подвинуть Беду на +{card.dropMedicineTroubleAlt ?? 2}
             </button>
           </div>
         ) : null}
 
-        {(!card.choiceDropMedicine || shieldHeroName) && (
+        {!shieldHeroName && !card.goodEvent && canAvvaSuperCancel && (
+          <button
+            type="button"
+            onClick={() => {
+              if (resolved) return;
+              setResolved(true);
+              playHealChord();
+              onAvvaSuperCancel();
+              onClose();
+            }}
+            className="mt-3 rounded-xl w-full py-2.5 px-3 text-xs sm:text-sm font-extrabold bg-[#F2C94C] text-[#3B2A1A] border-2 border-[#8F6A10] cursor-pointer hover:brightness-105"
+          >
+            🐕 Суперсила Аввы «Громкий лай»: отменить кознь (1 раз за игру)!
+          </button>
+        )}
+
+        {!card.rewardMedicine && (!card.choiceDropMedicine || shieldHeroName) && (
           <button
             type="button"
             onClick={() => handleResolve('default')}
             className={`rounded-xl w-full py-3 mt-4 text-sm font-extrabold cursor-pointer min-h-[46px] ${
-              card.goodEvent || shieldHeroName ? 'btn-emerald-craft' : 'btn-primary-craft'
+              card.goodEvent || shieldHeroName || card.troubleDelta === 0
+                ? 'btn-emerald-craft'
+                : 'btn-primary-craft'
             }`}
           >
             {shieldHeroName
               ? 'Отлично! Передать ход'
               : card.goodEvent
                 ? 'Ура! Беда −1'
-                : 'Принять и передать ход'}
+                : card.troubleDelta === 0
+                  ? 'Беда не выросла! Передать ход'
+                  : 'Принять и передать ход'}
           </button>
         )}
       </div>
@@ -276,46 +353,39 @@ export function MischiefModal({
 }
 
 /* =========================================================
-   4. Bumba Scout Modal (peek top 2 mischief cards)
+   4. Bumba Scout Modal (auto at end of Bumba's turn)
    ========================================================= */
 export function BumbaScoutModal({
   topTwo,
+  playerPosition,
   onPickOrder,
-  onClose,
 }: {
   topTwo: MischiefDef[];
+  playerPosition: number;
   onPickOrder: (putFirstOnTop: boolean) => void;
-  onClose: () => void;
 }) {
-  if (topTwo.length < 2) {
-    return (
-      <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
-        <div className="stitched-card rounded-3xl w-full max-w-sm p-5 text-center">
-          <p className="text-sm font-bold mb-3">В колоде Козней меньше 2 карт.</p>
-          <button type="button" onClick={onClose} className="btn-primary-craft rounded-xl px-5 py-2.5 text-sm font-bold cursor-pointer">
-            Закрыть
-          </button>
-        </div>
-      </div>
-    );
-  }
-
+  const zoneLabel = getMischiefZoneLabel(getMischiefZoneByCell(playerPosition));
   return (
     <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
       <div role="dialog" aria-modal="true" className="stitched-card rounded-3xl w-full max-w-lg p-5 animate-card-reveal">
-        <div className="flex items-center gap-2 mb-2">
-          <Eye className="w-5 h-5 text-[#6C548E]" />
-          <h2 className="font-display text-lg font-extrabold text-[#3B2A1A]">
-            Разведка Совы Бумбы
-          </h2>
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-2">
+            <Eye className="w-5 h-5 text-[#6C548E]" />
+            <h2 className="font-display text-lg font-extrabold text-[#3B2A1A]">
+              Зоркие глаза Совы Бумбы
+            </h2>
+          </div>
+          <span className="rounded-lg bg-[#F5ECD7] border border-[#C9AE83] px-2 py-0.5 text-[10px] font-extrabold text-[#6E553B]">
+            {zoneLabel}
+          </span>
         </div>
         <p className="text-xs text-[#6E553B] mb-3">
-          Выберите, какая из 2 верхних карт КОЗНИ останется СВЕРХУ колоды, а какая уйдёт под низ:
+          Выберите, какая из 2 верхних карт КОЗНИ откроется сейчас, а какая уйдёт под низ колоды:
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {topTwo.map((c, idx) => (
             <button
-              key={c.id}
+              key={`${c.id}-${idx}`}
               type="button"
               onClick={() => {
                 playCardFlip();
@@ -325,10 +395,10 @@ export function BumbaScoutModal({
             >
               <div>
                 <p className="text-sm font-extrabold text-[#3B2A1A]">{c.title}</p>
-                <p className="text-xs text-[#6E553B] mt-1">{c.text}</p>
+                <p className="text-xs text-[#6E553B] mt-1">{getMischiefZoneText(c, playerPosition)}</p>
               </div>
               <span className="mt-3 inline-block text-xs font-extrabold text-[#6C548E] underline">
-                Оставить сверху колоды
+                Открыть эту карту сейчас
               </span>
             </button>
           ))}
@@ -339,13 +409,21 @@ export function BumbaScoutModal({
 }
 
 /* =========================================================
-   5. Cell 6 Storm Modal
+   5. Cell 6 Storm Modal (Zero whales — Part 1 questions)
    ========================================================= */
 export function StormModal({
+  councilTokens,
+  onUseCouncilReroll,
   onResult,
 }: {
+  councilTokens: number;
+  onUseCouncilReroll: () => void;
   onResult: (safe: boolean) => void;
 }) {
+  const [qIndex, setQIndex] = useState(() => Math.floor(Math.random() * STORM_QUESTIONS.length));
+  const [wrongMsg, setWrongMsg] = useState('');
+  const q = STORM_QUESTIONS[qIndex];
+
   return (
     <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
       <div role="dialog" aria-modal="true" className="stitched-card rounded-3xl w-full max-w-md p-5 animate-card-reveal">
@@ -354,30 +432,61 @@ export function StormModal({
           Волна накрывает корабль!
         </h2>
         <p className="text-sm text-[#3B2A1A] bg-[#F5ECD7] rounded-2xl p-3 border border-[#DFC9A4] mb-3">
-          Крокодила рядом нет! Быстрый вопрос: кто в сказке Чуковского перевёз доктора и друзей через море после кораблекрушения?
+          {q.question}
         </p>
         <div className="grid grid-cols-1 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              playHealChord();
-              onResult(true);
-            }}
-            className="btn-secondary-craft rounded-xl py-2.5 px-3 text-sm font-bold text-left cursor-pointer"
-          >
-            Добрый Крокодил на своей спине
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              playOopsTone();
-              onResult(false);
-            }}
-            className="btn-secondary-craft rounded-xl py-2.5 px-3 text-sm font-bold text-left cursor-pointer"
-          >
-            Огромный синий кит (ошибка → Беда +1)
-          </button>
+          {q.options.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                if (opt.id === q.correctId) {
+                  playHealChord();
+                  onResult(true);
+                } else {
+                  playOopsTone();
+                  if (councilTokens > 0) {
+                    setWrongMsg('Ой, неверно! Можно потратить Жетон Совещания или принять Беду +1.');
+                  } else {
+                    onResult(false);
+                  }
+                }
+              }}
+              className="btn-secondary-craft rounded-xl py-2.5 px-3 text-sm font-bold text-left cursor-pointer"
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
+
+        {wrongMsg && (
+          <div className="mt-3 rounded-2xl bg-[#FCEAE8] border border-[#C93F32]/50 p-3 space-y-2">
+            <p className="text-xs font-bold text-[#7D2219]">{wrongMsg}</p>
+            <div className="flex flex-wrap gap-2">
+              {councilTokens > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUseCouncilReroll();
+                    setWrongMsg('');
+                    setQIndex((idx) => (idx + 1) % STORM_QUESTIONS.length);
+                  }}
+                  className="rounded-xl bg-[#F2C94C] text-[#3B2A1A] border border-[#8F6A10] px-3 py-1.5 text-xs font-extrabold cursor-pointer flex items-center gap-1"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  Потратить Совещание: другой вопрос ({councilTokens})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onResult(false)}
+                className="btn-primary-craft rounded-xl px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+              >
+                Принять Беду +1
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -388,15 +497,17 @@ export function StormModal({
    ========================================================= */
 export function KeyMinigameModal({
   state,
-  hasFreeKarudoTry,
+  hasKarudoSuper,
+  onKarudoRevealClue,
   onWrongGuess,
   onSolvedHideout,
   onKeyStolen,
   onClose,
 }: {
   state: GameState;
-  hasFreeKarudoTry: boolean;
-  onWrongGuess: (hideoutId: HideoutId, usedFreeKarudo: boolean) => void;
+  hasKarudoSuper: boolean;
+  onKarudoRevealClue: () => void;
+  onWrongGuess: (hideoutId: HideoutId, usedKarudoSuper: boolean) => void;
   onSolvedHideout: () => void;
   onKeyStolen: () => void;
   onClose: () => void;
@@ -422,7 +533,6 @@ export function KeyMinigameModal({
 
   useEffect(() => {
     if (stage !== 'stealth') return;
-    // Barmaley alternates snoring (2.2s) and stirring (1.4s)
     let elapsed = 0;
     const tickId = window.setInterval(() => {
       if (completedRef.current) return;
@@ -465,10 +575,10 @@ export function KeyMinigameModal({
       setStage('stealth');
     } else {
       playOopsTone();
-      onWrongGuess(id, hasFreeKarudoTry);
+      onWrongGuess(id, hasKarudoSuper);
       setFeedback(
-        hasFreeKarudoTry
-          ? 'Там пусто! Попугай Карудо использовал 1 бесплатную попытку (Беда не выросла).'
+        hasKarudoSuper
+          ? 'Там пусто! Суперсила Карудо «Ловкий клюв» дала бесплатную 2-ю попытку (Беда не выросла).'
           : 'Там пусто! Беда +1, зато тайник вычеркнут из Блокнота.'
       );
     }
@@ -492,6 +602,18 @@ export function KeyMinigameModal({
             <p className="text-xs sm:text-sm text-[#6E553B] mb-3">
               Выберите подозреваемый тайник (вычеркнутые Уликами уже закрыты):
             </p>
+            {hasKarudoSuper && state.clueDeck.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  playCardFlip();
+                  onKarudoRevealClue();
+                }}
+                className="mb-3 w-full rounded-xl bg-[#F2C94C] text-[#3B2A1A] border-2 border-[#8F6A10] px-3 py-2 text-xs font-extrabold cursor-pointer hover:brightness-105"
+              >
+                🦜 Суперсила Карудо «Ловкий клюв»: открыть 1 Улику бесплатно (1 раз за игру)
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {HIDEOUTS.map((h) => {
                 const elim = state.revealedClues.includes(h.id);
@@ -520,13 +642,15 @@ export function KeyMinigameModal({
             )}
           </div>
         ) : (
-          <div className="space-y-4 text-center">
+          <div className="space-y-3 text-center">
+            <BarmaleySleepingScene awake={barmaleyAwake} />
+
             <p className="text-xs sm:text-sm text-[#3B2A1A]">
               Удерживайте кнопку, когда Бармалей <strong>ровно храпит (зелёная зона)</strong>, и отпускайте, когда он ворочается!
             </p>
 
             <div
-              className={`rounded-2xl p-4 border-2 transition-colors ${
+              className={`rounded-2xl p-3.5 border-2 transition-colors ${
                 barmaleyAwake
                   ? 'bg-[#FCEAE8] border-[#C93F32] text-[#7D2219]'
                   : 'bg-[#E6F4EB] border-[#3C8D5B] text-[#173A24]'
@@ -546,11 +670,10 @@ export function KeyMinigameModal({
                 )}
               </div>
               <p className="text-xs font-bold mt-1 tabular-nums">
-                Осталось времени (ориентир): {timeLeft.toFixed(1)} сек {noiseHit ? '· Шум! Осторожно!' : ''}
+                Осталось времени (ориентир): {timeLeft.toFixed(1)} секунд {noiseHit ? '· Шум! Осторожно!' : ''}
               </p>
             </div>
 
-            {/* Key pull progress bar */}
             <div className="w-full h-7 rounded-full bg-[#EADBC0] border-2 border-[#8C5A32] overflow-hidden relative">
               <div
                 className="h-full bg-gradient-to-r from-[#D9A129] to-[#3C8D5B] transition-all duration-100"
@@ -589,7 +712,7 @@ export function KeyMinigameModal({
 }
 
 /* =========================================================
-   7. Checkpoint #3: СТОП! МОСТ (Monkey chain tap or Chichi auto)
+   7. Checkpoint #3: СТОП! МОСТ (Monkey chain tap or Chichi super)
    ========================================================= */
 export function BridgeMinigameModal({
   linksCount,
@@ -599,7 +722,7 @@ export function BridgeMinigameModal({
 }: {
   linksCount: number;
   hasChichi: boolean;
-  onBridgeDone: () => void;
+  onBridgeDone: (usedChichiSuper: boolean) => void;
   onClose: () => void;
 }) {
   const [litIndex, setLitIndex] = useState(0);
@@ -625,7 +748,7 @@ export function BridgeMinigameModal({
     playCardFlip();
     if (idx + 1 >= linksCount) {
       playVictoryFanfare();
-      onBridgeDone();
+      onBridgeDone(false);
     } else {
       setLitIndex(idx + 1);
     }
@@ -646,24 +769,24 @@ export function BridgeMinigameModal({
         {hasChichi ? (
           <div className="space-y-4">
             <p className="text-sm text-[#3B2A1A] bg-[#E6F4EB] rounded-2xl p-4 border-2 border-[#3C8D5B]">
-              🐒 Обезьянка Чичи здесь! Она мигом зовёт друзей и связывает живой мост над рекой автоматически!
+              🐒 У Обезьянки Чичи готова Суперсила «Тропинка в кронах»! Она мигом зовёт друзей и связывает живой мост над рекой без мини-игры!
             </p>
             <button
               type="button"
               onClick={() => {
                 playVictoryFanfare();
-                onBridgeDone();
+                onBridgeDone(true);
               }}
               className="btn-emerald-craft rounded-xl w-full py-3 text-base font-extrabold cursor-pointer min-h-[48px]"
             >
-              Перейти мост с Чичи!
+              Применить «Тропинку в кронах» и построить мост!
             </button>
           </div>
         ) : (
           <div className="space-y-4">
             <p className="text-xs sm:text-sm text-[#6E553B]">
               Быстро нажимайте на светящихся обезьянок слева направо, передавая банан через реку!
-              Осталось: <strong className="tabular-nums">{timeLeft} сек</strong>
+              Осталось: <strong className="tabular-nums">{timeLeft} секунд</strong>
             </p>
 
             <div className="flex items-center justify-center gap-2 flex-wrap py-3 px-2 rounded-2xl bg-[#2D6F9E] border-2 border-[#1A4E75]">
@@ -713,24 +836,32 @@ export function BridgeMinigameModal({
    8. Final Blitz (3 Quick Questions on Cell 16)
    ========================================================= */
 export function FinalBlitzModal({
+  councilTokens,
+  onUseCouncilBypass,
   onVictory,
 }: {
+  councilTokens: number;
+  onUseCouncilBypass: () => void;
   onVictory: () => void;
 }) {
   const [idx, setIdx] = useState(0);
   const [wrongMsg, setWrongMsg] = useState('');
   const q = FINAL_BLITZ_QUESTIONS[idx];
 
+  const advance = () => {
+    setWrongMsg('');
+    if (idx + 1 >= FINAL_BLITZ_QUESTIONS.length) {
+      playVictoryFanfare();
+      onVictory();
+    } else {
+      setIdx(idx + 1);
+    }
+  };
+
   const handleAnswer = (optId: string) => {
     if (optId === q.correctId) {
       playHealChord();
-      setWrongMsg('');
-      if (idx + 1 >= FINAL_BLITZ_QUESTIONS.length) {
-        playVictoryFanfare();
-        onVictory();
-      } else {
-        setIdx(idx + 1);
-      }
+      advance();
     } else {
       playOopsTone();
       setWrongMsg('Почти! Подумайте ещё раз всей командой.');
@@ -759,7 +890,23 @@ export function FinalBlitzModal({
           ))}
         </div>
         {wrongMsg && (
-          <p className="mt-3 text-xs font-bold text-[#7D2219]">{wrongMsg}</p>
+          <div className="mt-3 space-y-2">
+            <p className="text-xs font-bold text-[#7D2219]">{wrongMsg}</p>
+            {councilTokens > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUseCouncilBypass();
+                  playHealChord();
+                  advance();
+                }}
+                className="rounded-xl bg-[#F2C94C] text-[#3B2A1A] border border-[#8F6A10] px-3 py-1.5 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Потратить Совещание: засчитать ответ ({councilTokens})
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -803,16 +950,28 @@ export function OutcomeModal({
       )}
 
       <div role="dialog" aria-modal="true" className="relative z-10 stitched-card rounded-3xl w-full max-w-md p-6 text-center animate-card-reveal">
-        <div className="text-5xl mb-2" aria-hidden="true">
-          {victory ? '🎉' : '🌩️'}
-        </div>
+        {victory ? (
+          <div className="text-5xl mb-2" aria-hidden="true">
+            🎉
+          </div>
+        ) : (
+          <div className="relative flex items-center justify-center gap-2 mb-2 py-1">
+            <span className="rounded-xl bg-[#FCEAE8] border-2 border-[#C93F32] px-2.5 py-1 text-xs font-extrabold text-[#9E2419] -rotate-6 shadow-sm">
+              ХА-ХА-ХА!
+            </span>
+            <BarmaleyPortrait mood="laughing" className="w-24 h-24 animate-barmaley-bounce shrink-0" />
+            <span className="rounded-xl bg-[#FCEAE8] border-2 border-[#C93F32] px-2.5 py-1 text-xs font-extrabold text-[#9E2419] rotate-6 shadow-sm">
+              ХА-ХА-ХА!
+            </span>
+          </div>
+        )}
         <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#3B2A1A]">
-          {victory ? 'МАЛАКУЧА! ПОБЕДА!' : 'Бармалей опередил...'}
+          {victory ? 'МАЛАКУЧА! ПОБЕДА!' : 'БАРМАЛЕЙ ПОБЕДИЛ!'}
         </h2>
         <p className="text-sm text-[#6E553B] mt-2">
           {victory
             ? 'Все зверята здоровы, Тянитолкай с вами, а корабль подарен Робинзону!'
-            : 'Шкала Беды дошла до предела, но врачи никогда не сдаются!'}
+            : 'Шкала Беды дошла до предела. Попробуйте ещё раз — добрые врачи обязательно справятся!'}
         </p>
 
         <div className="mt-4 grid grid-cols-3 gap-2 text-xs">
@@ -823,7 +982,7 @@ export function OutcomeModal({
           <div className="rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2.5">
             <span className="text-[#6E553B] block">Беда</span>
             <strong className="text-base font-extrabold tabular-nums">
-              {state.trouble}/{state.balance.troubleMax}
+              {state.trouble} из {state.balance.troubleMax}
             </strong>
           </div>
           <div className="rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2.5">
@@ -831,6 +990,17 @@ export function OutcomeModal({
             <strong className="text-base font-extrabold tabular-nums">
               {state.healedPatientIds.length}
             </strong>
+          </div>
+        </div>
+
+        <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
+          <div className="rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2">
+            <span className="text-[#6E553B]">Срочных рывков: </span>
+            <strong className="font-extrabold tabular-nums">{state.urgentDashesUsedTotal}</strong>
+          </div>
+          <div className="rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2">
+            <span className="text-[#6E553B]">Ошибок в заданиях: </span>
+            <strong className="font-extrabold tabular-nums">{state.wrongTaskAnswersTotal}</strong>
           </div>
         </div>
 

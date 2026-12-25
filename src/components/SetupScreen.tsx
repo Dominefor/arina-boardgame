@@ -260,7 +260,8 @@ export function SetupScreen({
                 <div className="flex items-center justify-between gap-3 border-b border-[#FFF8EA]/15 pb-1.5">
                   <dt className="text-[#F3DCB4]">Норма на Пристани</dt>
                   <dd className="font-extrabold tabular-nums text-right">
-                    {balance.pierPatientsRequired} зверя + {balance.pierMedicinesRequired} лекарства
+                    {balance.pierPatientsRequired} зверя + {balance.pierMedicinesRequired}{' '}
+                    {balance.pierMedicinesRequired === 1 ? 'лекарство' : 'лекарства'}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3 border-b border-[#FFF8EA]/15 pb-1.5">
@@ -276,6 +277,9 @@ export function SetupScreen({
                   </dd>
                 </div>
               </dl>
+              <p className="mt-2.5 text-[11px] text-[#F3DCB4]/90">
+                Погода «Радуга» при старте подарит ещё +1 лекарство в Саквояж!
+              </p>
             </div>
           </div>
         </section>
@@ -313,7 +317,7 @@ export function SetupScreen({
                 className={`perspective-1000 ${isShuffling ? 'animate-shuffle' : ''}`}
               >
                 <div
-                  className={`relative rounded-2xl border-2 transition-transform duration-500 transform-style-3d min-h-[156px] ${
+                  className={`relative rounded-2xl border-2 transition-transform duration-500 transform-style-3d min-h-[172px] ${
                     faceUp ? '' : 'rotate-y-180'
                   }`}
                   style={{
@@ -351,9 +355,16 @@ export function SetupScreen({
                           Поменять
                         </button>
                       </div>
-                      <p className="mt-2.5 text-xs text-[#543D28] leading-snug">
-                        {hero.powerDetail}
-                      </p>
+                      <div className="mt-2.5 space-y-1 text-[11px] text-[#543D28] leading-snug">
+                        <p>
+                          <strong className="text-[#2F7A49]">Постоянно ({hero.passiveTitle}):</strong>{' '}
+                          {hero.passiveDesc}
+                        </p>
+                        <p>
+                          <strong className="text-[#8C5A32]">Суперсила ({hero.superTitle}):</strong>{' '}
+                          {hero.superDesc}
+                        </p>
+                      </div>
                     </div>
 
                     {swappingIndex === idx && (

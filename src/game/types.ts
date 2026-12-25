@@ -31,6 +31,10 @@ export interface HeroDef {
   accent: string;
   powerShort: string;
   powerDetail: string;
+  passiveTitle: string;
+  passiveDesc: string;
+  superTitle: string;
+  superDesc: string;
   emoji: string;
 }
 
@@ -59,7 +63,7 @@ export interface PatientDef {
   name: string;
   emoji: string;
   zone: 'home' | 'lion' | 'africa';
-  needs: MedicineId[]; // 2 for home/africa, 1 wildcard ('any') handled specially for lion
+  needs: MedicineId[]; // 2 for home/africa, 0 for wildcard Lion
   isWildcard?: boolean;
   ailment: string;
   healedQuote: string;
@@ -70,18 +74,25 @@ export interface WeatherDef {
   name: string;
   emoji: string;
   effect: string;
-  ruleTag: 'calm' | 'wind' | 'sun' | 'rain' | 'mist';
+  ruleTag: 'rainbow' | 'wind' | 'sun' | 'rain' | 'mist';
 }
 
 export interface MischiefDef {
   id: string;
   title: string;
   text: string;
+  zoneTexts?: {
+    home: string;
+    sea: string;
+    africa: string;
+  };
   troubleDelta: number;
   choiceDropMedicine?: boolean;
   dropMedicineTroubleAlt?: number;
   shieldBy?: 'avva' | 'crocodile';
+  shieldHomeOnly?: boolean;
   goodEvent?: boolean;
+  rewardMedicine?: boolean;
   kind: 'barmaley' | 'bandit' | 'organ' | 'storm' | 'helper' | 'trick';
 }
 
@@ -120,6 +131,7 @@ export interface TaskCardDef {
   timerSeconds?: number;
   pantomimeScenes?: string[];
   explanation: string;
+  printAnswers?: string;
   sortItems?: { id: string; label: string; emoji: string; bucket: 'self' | 'croc' }[];
   errorOptions?: { id: string; label: string; isError: boolean }[];
 }
@@ -129,9 +141,9 @@ export interface PlayerState {
   name: string;
   heroId: HeroId;
   position: number; // 1..16
+  superUsed: boolean;
   aybolitFreeHealUsed: boolean;
   karudoFreeKeyUsed: boolean;
-  avvaSwapUsedStage: number; // tracks stage/zone 0,1,2
   bumbaScoutedTurn: number;
 }
 
@@ -154,15 +166,34 @@ export interface GameStats {
   bestTroubleRemaining: number | null;
 }
 
+export interface PlaytestEntry {
+  id: string;
+  dateIso: string;
+  playerCount: number;
+  weatherName: string;
+  heroes: HeroId[];
+  outcome: 'victory' | 'defeat';
+  finalTrouble: number;
+  troubleMax: number;
+  turns: number;
+  urgentDashesUsed: number;
+  wrongTaskAnswers: number;
+}
+
 export interface ActiveTaskState {
   card: TaskCardDef;
+  cellId: number;
   cellColor: ButtonColor;
   troubleSnapshot: number;
   playerCountSnapshot: number;
   pantomimeScene?: string;
   answered: boolean;
   passed: boolean | null;
+  rewardQuota: number; // 1 normal, 2 on first Garden (cell 2) success
+  rewardClaimedCount: number;
   rewardClaimed: boolean;
+  aybolitRetryUsed?: boolean;
+  aybolitRetryHint?: string;
 }
 
 export interface GameState {
@@ -173,6 +204,9 @@ export interface GameState {
   activePlayerIndex: number;
   turnNumber: number;
   actionsLeft: number;
+  urgentDashUsedThisTurn: boolean;
+  urgentDashesUsedTotal: number;
+  wrongTaskAnswersTotal: number;
   trouble: number;
   satchel: MedicineId[]; // max 4
   councilTokens: number;
@@ -190,6 +224,8 @@ export interface GameState {
   bridgeCrossed: boolean;
   hasTyanitolkay: boolean;
   cell3HealUsed: boolean;
+  gardenFirstHarvestDone: boolean;
+  blueBonusCollectedCells: number[];
   taskDeckIds: number[];
   taskDiscardIds: number[];
   mischiefDeckIds: number[];
@@ -201,7 +237,9 @@ export interface GameState {
   statsRecorded: boolean;
 }
 
-export const STORAGE_GAME_KEY = 'malakucha_game_state_v1';
+export const STORAGE_GAME_KEY = 'malakucha_game_state_v2';
 export const STORAGE_STATS_KEY = 'malakucha_stats_v1';
 export const STORAGE_SOUND_KEY = 'malakucha_sound_enabled_v1';
 export const STORAGE_DRAFT_SETUP_KEY = 'malakucha_setup_draft_v1';
+export const STORAGE_SEEN_TASKS_KEY = 'malakucha_seen_tasks_v1';
+export const STORAGE_PLAYTEST_LOG_KEY = 'malakucha_playtest_log_v1';

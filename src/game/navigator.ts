@@ -1,5 +1,6 @@
 import { MEDICINES } from './data';
 import {
+  canSailOffPierTogether,
   getAfricaHealedCount,
   getHealablePatientsAtCell,
   getHomeHealedCount,
@@ -68,13 +69,21 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
   const pierOpen = isPierUnlocked(state);
 
   const healables = getHealablePatientsAtCell(state, player);
-  const readyHeal = healables.find((h) => h.hasMeds || h.canFreeHeal);
+  const readyHeal = healables.find((h) => h.hasMeds || h.canMiracleHeal);
 
   if (state.hasTyanitolkay && state.players.every((p) => p.position === 16)) {
     return {
       tone: 'success',
       icon: '🎉',
       text: 'Все на корабле! Нажмите «Финальный блиц!», чтобы победить!',
+    };
+  }
+
+  if (canSailOffPierTogether(state)) {
+    return {
+      tone: 'success',
+      icon: '⛵',
+      text: 'Вся команда на Пристани и готова к плаванию! Нажмите «Отплыть всей командой!»',
     };
   }
 
@@ -108,7 +117,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'success',
       icon: '💚',
-      text: `Можно вылечить ${p.emoji} ${p.name}! Чтобы вылечить пациента, нажмите на его светящуюся зелёным карточку под полем!`,
+      text: `Можно вылечить ${p.emoji} ${p.name} бесплатно по действиям! Нажмите на светящуюся зелёным карточку под полем!`,
     };
   }
 
@@ -125,8 +134,8 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       tone: 'action',
       icon: '🐒',
       text:
-        player.heroId === 'chichi'
-          ? 'Переправа через реку! Нажмите «Мост Чичи (сразу!)», чтобы открыть путь в джунгли!'
+        player.heroId === 'chichi' && !player.superUsed
+          ? 'Переправа через реку! Активируйте Суперсилу Чичи «Тропинка в кронах» или нажмите «Построить мост!»'
           : 'Переправа через реку! Нажмите «Построить мост!», чтобы всей командой связать живой мост!',
     };
   }
@@ -152,11 +161,18 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'action',
       icon: '✅',
-      text: 'Действия закончились — нажмите «Конец хода», чтобы открыть карту КОЗНИ и передать ход.',
+      text: 'Действия закончились — нажмите «Конец хода» или используйте «Срочный рывок» (+1 действие за +1 Беды).',
     };
   }
 
   if (pos <= 3) {
+    if (pos === 2 && !state.gardenFirstHarvestDone) {
+      return {
+        tone: 'success',
+        icon: '🥕',
+        text: 'Вы на Огороде! Нажмите «ДЕЛО»: первый успешный сбор здесь принесёт сразу 2 лекарства на выбор!',
+      };
+    }
     const unhealedHome = state.homePatients.filter((p) => !state.healedPatientIds.includes(p.id));
     if (unhealedHome.length > 0) {
       const first = unhealedHome[0];
@@ -176,7 +192,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'success',
       icon: '⛵',
-      text: 'Звери дома вылечены и Саквояж готов! Шагайте на Пристань (клетка 4) и отплывайте в море!',
+      text: 'Звери дома вылечены и Саквояж готов! Собирайтесь на Пристани (клетка 4) и отплывайте всей командой!',
     };
   }
 
@@ -186,8 +202,10 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       icon: '🗝️',
       text:
         pos === 6
-          ? 'Внимание: зона Морской бури! Надёжнее идти с Крокодилом или шагать дальше к замку Бармалея.'
-          : 'Двигайтесь к замку Бармалея (клетка 10). На жёлтых клетках (8 и 9) можно добыть Улики тайника!',
+          ? 'Зона Морской бури! Надёжнее плыть с Крокодилом или шагать дальше к замку Бармалея.'
+          : state.keyStolen
+            ? 'Замок уже открыт! На жёлтых и синих клетках собирайте лекарства в дорогу.'
+            : 'Двигайтесь к замку Бармалея (клетка 10). На жёлтых клетках (8 и 9) можно добыть Улики тайника!',
     };
   }
 
@@ -197,7 +215,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
       return {
         tone: 'info',
         icon: '🦁',
-        text: 'Здесь Львёнок! Вылечите его любым 1 лекарством (Беда −2) или шагайте в Больницу (клетка 13).',
+        text: 'Здесь Львёнок (бонус)! Вылечите его 1 любым лекарством (Беда −2) или шагайте прямо в Больницу (клетка 13).',
       };
     }
   }
@@ -307,7 +325,7 @@ export function getCheckpointChecklist(
           label: `Живой мост из обезьянок построен (${pluralLinks(state.balance.bridgeLinks)})`,
           hint: state.bridgeCrossed
             ? 'Мост натянут — дорога в джунгли свободна!'
-            : 'Встаньте на клетку 11 и нажмите «Построить мост!» (Обезьянка Чичи строит сразу).',
+            : 'Встаньте на клетку 11 и нажмите «Построить мост!» (или примените Суперсилу Чичи).',
         },
       ],
     };

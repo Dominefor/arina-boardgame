@@ -169,7 +169,7 @@ export function SuitcaseDiorama({
       </div>
 
       {/* Handcrafted Thick Cardboard Suitcase Frame */}
-      <div className="rounded-3xl p-1.5 cardboard-surface relative lg:w-fit lg:mx-auto">
+      <div className="rounded-3xl p-1.5 sm:p-2 cardboard-surface relative w-full">
         <div
           ref={scrollRef}
           className="overflow-x-auto no-scrollbar rounded-2xl suitcase-well bg-[#216D9E] p-0.5 touch-pan-x relative"
@@ -177,7 +177,7 @@ export function SuitcaseDiorama({
           <svg
             viewBox="0 0 1120 390"
             preserveAspectRatio="xMidYMid meet"
-            className="block w-full min-w-[780px] lg:min-w-0 lg:w-[710px] xl:w-[790px] 2xl:w-[920px] h-auto select-none rounded-[14px]"
+            className="block w-full min-w-[820px] lg:min-w-0 lg:w-full max-w-[1180px] max-h-[430px] mx-auto h-auto select-none rounded-[14px]"
             role="img"
             aria-label="Игровое поле-диорама в чемоданчике с 16 пуговицами маршрута"
           >
@@ -489,33 +489,33 @@ export function SuitcaseDiorama({
 
             {/* Interactive Secret Hideout Envelope (ТАЙНИК) — unclipped, high layer */}
             <g
-              transform="translate(544, 10)"
+              transform="translate(534, 8)"
               onClick={onOpenNotebook}
               style={{ cursor: 'pointer' }}
               filter="url(#cardSignShadow)"
             >
-              <rect x="0" y="0" width="76" height="44" rx="5" fill="#D4AA75" stroke="#6E4A27" strokeWidth="2.2" />
-              <path d="M0 4 L38 28 L76 4" fill="#E6C394" stroke="#6E4A27" strokeWidth="1.8" />
+              <rect x="0" y="0" width="90" height="48" rx="6" fill="#D4AA75" stroke="#6E4A27" strokeWidth="2.2" />
+              <path d="M0 4 L45 29 L90 4" fill="#E6C394" stroke="#6E4A27" strokeWidth="1.8" />
               {/* Red or Emerald Wax Seal */}
-              <circle cx="38" cy="24" r="6.8" fill={state.keySolved ? '#2F7A49' : '#B8392E'} stroke="#5C1E17" strokeWidth="1.4" />
-              <text x="38" y="40" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#3B2A1A">
+              <circle cx="45" cy="24" r="7.2" fill={state.keySolved ? '#2F7A49' : '#B8392E'} stroke="#5C1E17" strokeWidth="1.4" />
+              <text x="45" y="43" textAnchor="middle" fontSize="12" fontWeight="900" fill="#3B2A1A">
                 ТАЙНИК
               </text>
             </g>
 
             {/* Interactive Clues Card Box (УЛИКИ) — completely visible beside castle */}
             <g
-              transform="translate(646, 40)"
+              transform="translate(642, 34)"
               onClick={onOpenNotebook}
               style={{ cursor: 'pointer' }}
               filter="url(#cardSignShadow)"
             >
-              <rect x="0" y="0" width="60" height="54" rx="6" fill="#C49C6B" stroke="#5E3E1E" strokeWidth="2.2" />
+              <rect x="0" y="0" width="72" height="58" rx="6" fill="#C49C6B" stroke="#5E3E1E" strokeWidth="2.2" />
               {/* Layered white cards peeking out */}
-              <rect x="7" y="4" width="46" height="8" rx="2" fill="#EDE3CE" stroke="#9C7A52" strokeWidth="1" />
-              <rect x="6" y="9" width="48" height="14" rx="2" fill="#FFFBF0" stroke="#9C7A52" strokeWidth="1.1" />
-              <rect x="5" y="21" width="50" height="29" rx="3" fill="#B08454" stroke="#5E3E1E" strokeWidth="1.3" />
-              <text x="30" y="39" textAnchor="middle" fontSize="9.4" fontWeight="900" fill="#FFF8EA">
+              <rect x="8" y="4" width="56" height="9" rx="2" fill="#EDE3CE" stroke="#9C7A52" strokeWidth="1" />
+              <rect x="7" y="10" width="58" height="14" rx="2" fill="#FFFBF0" stroke="#9C7A52" strokeWidth="1.1" />
+              <rect x="6" y="22" width="60" height="32" rx="3" fill="#B08454" stroke="#5E3E1E" strokeWidth="1.3" />
+              <text x="36" y="43" textAnchor="middle" fontSize="12" fontWeight="900" fill="#FFF8EA">
                 УЛИКИ
               </text>
             </g>
@@ -647,22 +647,56 @@ export function SuitcaseDiorama({
               strokeLinecap="round"
             />
 
+            {/* ============ HEALING ZONES (MEDICAL CROSS BADGES) ============ */}
+            <HealingZoneBadge x={140} y={14} label="Лечим дома (1–4)" />
+            <HealingZoneBadge x={712} y={344} label="Львёнок (12): −2 Беды" icon="🦁" />
+            <HealingZoneBadge x={888} y={12} label="Больница обезьян (13–15)" />
+
+            {/* Tyanitolkay Companion Medal on Map when unlocked */}
+            {state.hasTyanitolkay && (
+              <g transform="translate(1018, 128)" filter="url(#cardSignShadow)">
+                <rect
+                  x="-54"
+                  y="-24"
+                  width="108"
+                  height="40"
+                  rx="12"
+                  fill="#E6F6EC"
+                  stroke="#2F7A49"
+                  strokeWidth="2.2"
+                />
+                <g transform="translate(-49, -20)">
+                  <svg width="36" height="28" viewBox="0 0 120 90">
+                    <rect x="28" y="38" width="64" height="30" rx="15" fill="#D99B58" stroke="#5E3A1B" strokeWidth="4" />
+                    <ellipse cx="19" cy="24" rx="13" ry="10.5" fill="#E3AA68" stroke="#5E3A1B" strokeWidth="4" />
+                    <ellipse cx="101" cy="24" rx="13" ry="10.5" fill="#E3AA68" stroke="#5E3A1B" strokeWidth="4" />
+                  </svg>
+                </g>
+                <text x="16" y="-7" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#173A24">
+                  Тянитолкай
+                </text>
+                <text x="16" y="6" textAnchor="middle" fontSize="9" fontWeight="800" fill="#2F7A49">
+                  с нами!
+                </text>
+              </g>
+            )}
+
             {/* ============ CRISP WHITE CARDSTOCK LABELS ============ */}
-            <CardSign x={18} y={228} label="СТАРТ" />
+            <CardSign x={8} y={230} label="СТАРТ" />
             <CardSign
-              x={244}
-              y={114}
+              x={198}
+              y={88}
               label="СТОП! ПРИСТАНЬ"
               lines={[
                 `Звери дома: ${homeHealed} из ${state.balance.pierPatientsRequired}`,
-                `В саквояже: ${state.satchel.length} из ${state.balance.pierMedicinesRequired} лекарств`,
+                `В саквояже: ${state.satchel.length} из ${state.balance.pierMedicinesRequired} ${state.balance.pierMedicinesRequired === 1 ? 'лекарства' : 'лекарств'}`,
               ]}
               highlight={pierOpen}
               onClick={() => onOpenCheckpoint(4)}
             />
             <CardSign
-              x={534}
-              y={122}
+              x={518}
+              y={114}
               label="СТОП! КЛЮЧ"
               lines={[state.keyStolen ? 'Открыто!' : 'Заперто']}
               highlight={state.keyStolen}
@@ -673,8 +707,8 @@ export function SuitcaseDiorama({
               }
             />
             <CardSign
-              x={714}
-              y={244}
+              x={702}
+              y={246}
               label="СТОП! МОСТ"
               lines={[state.bridgeCrossed ? 'Мост готов!' : 'Река']}
               highlight={state.bridgeCrossed}
@@ -686,7 +720,7 @@ export function SuitcaseDiorama({
             />
             {/* ФИНИШ card directly attached to Button 16! */}
             <CardSign
-              x={944}
+              x={908}
               y={330}
               label="ФИНИШ"
               lines={[finishOpen ? 'клетка 16 · Блиц!' : 'клетка 16 · Корабль']}
@@ -759,17 +793,54 @@ export function SuitcaseDiorama({
                   {/* High-contrast button number */}
                   <text
                     x="0"
-                    y="3.8"
+                    y="4.8"
                     textAnchor="middle"
-                    fontSize="14"
+                    fontSize="16.5"
                     fontWeight="900"
                     fill="#FFFBF0"
                     stroke={pal.rim}
-                    strokeWidth="3"
+                    strokeWidth="3.2"
                     paintOrder="stroke fill"
                   >
                     {cell.id}
                   </text>
+
+                  {/* Garden +2 badge (first harvest OR Tropical Rain) */}
+                  {cell.id === 2 &&
+                    (!state.gardenFirstHarvestDone || state.weather.ruleTag === 'rain') && (
+                      <g transform="translate(0, 27)" pointerEvents="none">
+                        <rect
+                          x="-23"
+                          y="-8.5"
+                          width="46"
+                          height="17"
+                          rx="8"
+                          fill="#FFFBF0"
+                          stroke="#2F7A49"
+                          strokeWidth="1.6"
+                        />
+                        <text
+                          x="0"
+                          y="3.8"
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight="900"
+                          fill="#1F5432"
+                        >
+                          🥕 +2
+                        </text>
+                      </g>
+                    )}
+
+                  {/* Uncollected Blue cell (+1 Council Token ⭐) */}
+                  {[5, 7, 14].includes(cell.id) && !state.blueBonusCollectedCells.includes(cell.id) && (
+                    <g transform="translate(16, -16)" pointerEvents="none">
+                      <circle cx="0" cy="0" r="8.5" fill="#FBBF24" stroke="#78350F" strokeWidth="1.4" />
+                      <text x="0" y="3.3" textAnchor="middle" fontSize="10">
+                        ⭐
+                      </text>
+                    </g>
+                  )}
                 </g>
               );
             })}
@@ -874,6 +945,42 @@ export function SuitcaseDiorama({
   );
 }
 
+function HealingZoneBadge({
+  x,
+  y,
+  label,
+  icon,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  icon?: string;
+}) {
+  const prefixLen = icon ? 3 : 0;
+  const width = Math.max(122, (label.length + prefixLen) * 6.5 + 32);
+  return (
+    <g transform={`translate(${x}, ${y})`} filter="url(#cardSignShadow)" pointerEvents="none">
+      <rect
+        x="0"
+        y="0"
+        width={width}
+        height="24"
+        rx="12"
+        fill="#FFFBF0"
+        stroke="#2F7A49"
+        strokeWidth="1.8"
+      />
+      {/* Crisp Medical Cross Circle */}
+      <circle cx="13" cy="12" r="8" fill="#E6F6EC" stroke="#2F7A49" strokeWidth="1.2" />
+      <rect x="11.5" y="7.5" width="3" height="9" rx="0.8" fill="#C93F32" />
+      <rect x="8.5" y="10.5" width="9" height="3" rx="0.8" fill="#C93F32" />
+      <text x="26" y="15.8" fontSize="10.5" fontWeight="900" fill="#173A24">
+        {icon ? `${icon} ${label}` : label}
+      </text>
+    </g>
+  );
+}
+
 function CardSign({
   x,
   y,
@@ -889,9 +996,9 @@ function CardSign({
   highlight?: boolean;
   onClick?: () => void;
 }) {
-  const longestChars = Math.max(label.length, ...lines.map((l) => l.length));
-  const width = Math.max(66, longestChars * 5.6 + 16);
-  const height = 22 + lines.length * 11;
+  const longestChars = Math.max(label.length * 1.15, ...lines.map((l) => l.length));
+  const width = Math.max(82, longestChars * 6.7 + 20);
+  const height = 25 + lines.length * 13;
   return (
     <g
       transform={`translate(${x}, ${y})`}
@@ -904,16 +1011,16 @@ function CardSign({
         y="0"
         width={width}
         height={height}
-        rx="4.5"
+        rx="5"
         fill={highlight ? '#E6F6EC' : '#FFFBF0'}
         stroke={highlight ? '#2F7A49' : '#B89D76'}
-        strokeWidth="1.6"
+        strokeWidth="1.8"
       />
       <text
         x={width / 2}
-        y={lines.length > 0 ? 13 : 15}
+        y={lines.length > 0 ? 15.5 : 17}
         textAnchor="middle"
-        fontSize="9.8"
+        fontSize="12.2"
         fontWeight="900"
         fill="#3B2A1A"
       >
@@ -923,9 +1030,9 @@ function CardSign({
         <text
           key={idx}
           x={width / 2}
-          y={24.5 + idx * 10.5}
+          y={29 + idx * 12.5}
           textAnchor="middle"
-          fontSize="8.3"
+          fontSize="10"
           fontWeight="800"
           fill={highlight ? '#1F5432' : '#7A5833'}
         >

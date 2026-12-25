@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
-  RefreshCw,
+  MessageCircle,
   Search,
   Sparkles,
   XCircle,
@@ -11,6 +11,7 @@ import { MEDICINE_LIST, MEDICINES, SWALLOW_CIPHER_WORDS } from '../game/data';
 import {
   formatTaskPrompt,
   getHealablePatientsAtCell,
+  isBlueBonusAvailable,
   solveCabinsOrder,
   solveCargoMath,
   solveCarrotMath,
@@ -30,11 +31,11 @@ import type {
 interface TaskCardModalProps {
   task: ActiveTaskState;
   state: GameState;
-  canAvvaSwap: boolean;
-  onAvvaSwap: () => void;
   onAnswerResult: (passed: boolean) => void;
+  onAybolitRetry: (hint: string) => void;
+  onCouncilSwapCard: () => void;
   onClaimMedicine: (med: MedicineId, replaceSlotIndex?: number) => void;
-  onClaimHeal: (patient: PatientDef, useFreeAybolit: boolean, wildcardMed?: MedicineId) => void;
+  onClaimHeal: (patient: PatientDef, useMiracleRecipe: boolean, wildcardMed?: MedicineId) => void;
   onClaimClue: () => void;
   onClaimCell3Heal: () => void;
   onClose: () => void;
@@ -43,9 +44,9 @@ interface TaskCardModalProps {
 export function TaskCardModal({
   task,
   state,
-  canAvvaSwap,
-  onAvvaSwap,
   onAnswerResult,
+  onAybolitRetry,
+  onCouncilSwapCard,
   onClaimMedicine,
   onClaimHeal,
   onClaimClue,
@@ -72,8 +73,9 @@ export function TaskCardModal({
   const [timerRunning, setTimerRunning] = useState(false);
   const [lionWildcardMed, setLionWildcardMed] = useState<MedicineId | null>(null);
   const [pendingReplaceMed, setPendingReplaceMed] = useState<MedicineId | null>(null);
+  const [claimLock, setClaimLock] = useState(false);
 
-  // Reset puzzle inputs when card swaps (e.g. Avva swaps card)
+  // Reset puzzle inputs when card swaps
   useEffect(() => {
     setSelectedQueue([]);
     setSelectedCabins([]);
@@ -83,7 +85,14 @@ export function TaskCardModal({
     setTimeLeft(card.timerSeconds || 15);
     setTimerRunning(false);
     setPendingReplaceMed(null);
+    setClaimLock(false);
   }, [card.id, card.timerSeconds]);
+
+  // Unlock claim buttons for multi-reward steps (e.g. Garden 1st harvest = 2 medicines)
+  useEffect(() => {
+    setClaimLock(false);
+    setPendingReplaceMed(null);
+  }, [task.rewardClaimedCount, task.rewardClaimed]);
 
   useEffect(() => {
     if (!timerRunning || task.answered) return;
@@ -96,18 +105,39 @@ export function TaskCardModal({
     return () => window.clearTimeout(id);
   }, [timerRunning, timeLeft, task.answered]);
 
+  const canAybolitSecondTry =
+    card.block === 'C' &&
+    activePlayer.heroId === 'aybolit' &&
+    !task.aybolitRetryUsed;
+
   const finishAnswer = (ok: boolean) => {
     if (task.answered) return;
+    if (!ok && canAybolitSecondTry) {
+      playOopsTone();
+      onAybolitRetry('Знаток звериного языка: у Доктора Айболита есть 2-я попытка! Подумайте ещё раз.');
+      return;
+    }
     if (ok) playHealChord();
     else playOopsTone();
     onAnswerResult(ok);
   };
 
+  const handleLockedClaim = (fn: () => void) => {
+    if (claimLock || task.rewardClaimed || task.rewardClaimedCount >= task.rewardQuota) return;
+    setClaimLock(true);
+    fn();
+  };
+
   const healables = getHealablePatientsAtCell(state, activePlayer);
-  const isYellowCell = [3, 8, 9].includes(activePlayer.position);
-  const canOpenClue = isYellowCell && state.clueDeck.length > 0;
-  const canCell3Heal = activePlayer.position === 3 && !state.cell3HealUsed && state.trouble > 0;
+  const isYellowCell = [3, 8, 9].includes(task.cellId);
+  const canOpenClue =
+    isYellowCell && !state.keyStolen && !state.keySolved && state.clueDeck.length > 0;
+  const canCell3Heal = task.cellId === 3 && !state.cell3HealUsed && state.trouble > 0;
   const satchelHasSpace = state.satchel.length < 4;
+  const blueBonusAvailable = isBlueBonusAvailable(state, task.cellId);
+  const canCouncilSwap =
+    state.councilTokens > 0 && (!task.answered || task.passed === false);
+  const remainingQuota = Math.max(0, task.rewardQuota - task.rewardClaimedCount);
 
   const queueItems = [
     { id: 'pig', label: 'Хрю-Хрю', emoji: '🐷' },
@@ -131,7 +161,7 @@ export function TaskCardModal({
         aria-labelledby="task-card-title"
         className="stitched-card rounded-3xl w-full max-w-xl p-5 sm:p-6 animate-card-reveal max-h-[92vh] overflow-y-auto"
       >
-        <div className="flex items-start justify-between gap-3 mb-2">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 mb-2.5">
           <div>
             <p className="text-xs font-bold text-[#8C5A32]">
               Задание №{card.id} · {card.blockTitle}
@@ -143,14 +173,14 @@ export function TaskCardModal({
               {card.title}
             </h2>
           </div>
-          {canAvvaSwap && !task.answered && (
+          {canCouncilSwap && (
             <button
               type="button"
-              onClick={onAvvaSwap}
-              className="btn-secondary-craft rounded-xl px-2.5 py-1.5 text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0"
+              onClick={onCouncilSwapCard}
+              className="self-start rounded-xl bg-[#F2C94C] text-[#3B2A1A] border-2 border-[#8F6A10] px-2.5 py-1.5 text-xs font-extrabold flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0 hover:brightness-105"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Замена Аввы
+              <MessageCircle className="w-3.5 h-3.5" />
+              Совещание: новая карточка ({state.councilTokens})
             </button>
           )}
         </div>
@@ -158,6 +188,28 @@ export function TaskCardModal({
         <p className="text-sm sm:text-base text-[#3B2A1A] leading-relaxed bg-[#F5ECD7] rounded-2xl p-3.5 border border-[#DFC9A4]">
           {prompt}
         </p>
+
+        {blueBonusAvailable && !task.answered && (
+          <div className="mt-2.5 rounded-xl bg-[#E8F2FC] border border-[#2E7EB5] px-3 py-2 text-xs font-bold text-[#1A4E75]">
+            ⭐ Синяя клетка: за успешный ответ команда также получит +1 Жетон Совещания!
+          </div>
+        )}
+
+        {task.cellId === 2 &&
+          (!state.gardenFirstHarvestDone || state.weather.ruleTag === 'rain') &&
+          !task.answered && (
+            <div className="mt-2.5 rounded-xl bg-[#E6F4EB] border border-[#3C8D5B] px-3 py-2 text-xs font-bold text-[#173A24]">
+              {!state.gardenFirstHarvestDone
+                ? '🥕 Первый урожай Огорода: за успех выберите сразу 2 лекарства в Саквояж!'
+                : '🌧️ Погода «Тропический дождь»: повторный урожай Огорода снова даёт сразу 2 лекарства!'}
+            </div>
+          )}
+
+        {task.aybolitRetryHint && !task.answered && (
+          <div className="mt-2.5 rounded-xl bg-[#FDF3DF] border-2 border-[#D9A74A] px-3 py-2 text-xs font-extrabold text-[#5C3A14]">
+            👨‍⚕️ {task.aybolitRetryHint}
+          </div>
+        )}
 
         {/* Special pantomime scene highlight */}
         {task.pantomimeScene && (
@@ -261,17 +313,17 @@ export function TaskCardModal({
             {card.kind === 'clock_logic' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
-                  { id: 'yellow', label: 'Успеем с запасом 10 мин' },
-                  { id: 'blue', label: 'Опоздаем на 15 мин' },
-                  { id: 'green', label: 'Опоздаем на 5 мин' },
-                  { id: 'red', label: 'Успеем с запасом 15 мин' },
+                  { id: 'yellow', label: 'Успеем с запасом 10 минут', match: 'Успеем с запасом 10 минут' },
+                  { id: 'blue', label: 'Опоздаем на 15 минут', match: 'Опоздаем на 15 минут' },
+                  { id: 'green', label: 'Опоздаем на 5 минут', match: 'Опоздаем на 5 минут' },
+                  { id: 'red', label: 'Успеем с запасом 15 минут', match: 'Успеем с запасом 15 минут' },
                 ].map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => {
                       const solved = solveRobinsonClock(task.cellColor);
-                      finishAnswer(opt.label === solved.label);
+                      finishAnswer(opt.match === solved.label);
                     }}
                     className="btn-secondary-craft rounded-xl px-3 py-3 text-sm font-bold text-left cursor-pointer"
                   >
@@ -403,16 +455,18 @@ export function TaskCardModal({
               </div>
             )}
 
-            {/* 7. Carrot / Number Input */}
+            {/* 7. Carrot / Cargo / Fixed Number Input */}
             {(card.kind === 'number_input' || card.kind === 'cargo_math') && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   const val = Number(numberAnswer.trim());
                   const expected =
-                    card.kind === 'number_input'
-                      ? solveCarrotMath(task.playerCountSnapshot)
-                      : solveCargoMath(task.playerCountSnapshot, state.satchel.length);
+                    card.correctNumber !== undefined
+                      ? card.correctNumber
+                      : card.kind === 'number_input'
+                        ? solveCarrotMath(task.playerCountSnapshot)
+                        : solveCargoMath(task.playerCountSnapshot, state.satchel.length);
                   finishAnswer(Number.isFinite(val) && val === expected);
                 }}
                 className="flex flex-col sm:flex-row gap-2"
@@ -495,11 +549,18 @@ export function TaskCardModal({
                 <div className="flex items-center justify-center gap-3">
                   <div className="rounded-2xl bg-[#3B2A1A] text-[#FFF8EA] px-5 py-2.5 flex items-center gap-2 font-extrabold text-2xl tabular-nums">
                     <Clock className="w-5 h-5 text-[#F4CE6A]" />
-                    {timeLeft} сек
+                    {timeLeft} секунд
                   </div>
                   <button
                     type="button"
-                    onClick={() => setTimerRunning((r) => !r)}
+                    onClick={() => {
+                      if (timeLeft === 0) {
+                        setTimeLeft(card.timerSeconds || 15);
+                        setTimerRunning(true);
+                      } else {
+                        setTimerRunning((r) => !r);
+                      }
+                    }}
                     className="btn-secondary-craft rounded-xl px-4 py-2.5 text-sm font-bold cursor-pointer min-h-[44px]"
                   >
                     {timerRunning ? 'Пауза' : timeLeft === 0 ? 'Заново' : 'Старт таймера'}
@@ -584,7 +645,11 @@ export function TaskCardModal({
                 {task.passed ? (
                   <>
                     <CheckCircle2 className="w-6 h-6 text-[#2F7A49]" />
-                    {task.rewardClaimed ? 'Награда получена!' : 'Верно! Выберите награду:'}
+                    {task.rewardClaimed
+                      ? 'Награда получена!'
+                      : task.rewardQuota > 1
+                        ? `Урожай Огорода: Шаг ${task.rewardClaimedCount + 1} из ${task.rewardQuota} (осталось ${remainingQuota})`
+                        : 'Верно! Выберите награду:'}
                   </>
                 ) : (
                   <>
@@ -596,15 +661,19 @@ export function TaskCardModal({
               <p className="text-xs sm:text-sm mt-1 opacity-90">{card.explanation}</p>
             </div>
 
-            {task.passed && !task.rewardClaimed && (
+            {task.passed && !task.rewardClaimed && remainingQuota > 0 && (
               <div className="space-y-3">
                 {/* 1. Pick medicine into Satchel (with full-satchel replacement picker!) */}
                 <div className="rounded-2xl bg-[#FFFDF8] border border-[#C9AE83] p-3">
                   <p className="text-xs font-extrabold text-[#3B2A1A] mb-2 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[#D9A74A]" />
-                    {satchelHasSpace
-                      ? `Взять 1 лекарство в Саквояж (${state.satchel.length}/4):`
-                      : 'Саквояж полон (4/4) — выберите новое лекарство для замены:'}
+                    {task.rewardQuota > 1
+                      ? satchelHasSpace
+                        ? `Шаг ${task.rewardClaimedCount + 1} из ${task.rewardQuota} — возьмите лекарство в Саквояж (${state.satchel.length} из 4):`
+                        : `Шаг ${task.rewardClaimedCount + 1} из ${task.rewardQuota} — Саквояж полон (4 из 4): выберите новое лекарство для замены:`
+                      : satchelHasSpace
+                        ? `Взять 1 лекарство в Саквояж (${state.satchel.length} из 4):`
+                        : 'Саквояж полон (4 из 4) — выберите новое лекарство для замены:'}
                   </p>
                   {!pendingReplaceMed ? (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -612,14 +681,15 @@ export function TaskCardModal({
                         <button
                           key={m.id}
                           type="button"
+                          disabled={claimLock}
                           onClick={() => {
                             if (satchelHasSpace) {
-                              onClaimMedicine(m.id);
+                              handleLockedClaim(() => onClaimMedicine(m.id));
                             } else {
                               setPendingReplaceMed(m.id);
                             }
                           }}
-                          className="btn-secondary-craft rounded-xl py-2.5 px-2 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer"
+                          className="btn-secondary-craft rounded-xl py-2.5 px-2 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer disabled:opacity-50"
                         >
                           <span className="text-xl">{m.emoji}</span>
                           <span>{m.name}</span>
@@ -640,11 +710,15 @@ export function TaskCardModal({
                           <button
                             key={`${curMed}-${slotIdx}`}
                             type="button"
+                            disabled={claimLock}
                             onClick={() => {
-                              onClaimMedicine(pendingReplaceMed, slotIdx);
-                              setPendingReplaceMed(null);
+                              const picked = pendingReplaceMed;
+                              handleLockedClaim(() => {
+                                onClaimMedicine(picked, slotIdx);
+                                setPendingReplaceMed(null);
+                              });
                             }}
-                            className="btn-primary-craft rounded-xl py-2 px-2 text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+                            className="btn-primary-craft rounded-xl py-2 px-2 text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer disabled:opacity-50"
                           >
                             <span className="text-xl">{MEDICINES[curMed].emoji}</span>
                             <span className="leading-tight">Заменить</span>
@@ -663,21 +737,24 @@ export function TaskCardModal({
                 </div>
 
                 {/* 2. Heal patient if available here */}
-                {healables.some((h) => h.hasMeds || h.canFreeHeal) && (
+                {healables.some((h) => h.hasMeds || h.canMiracleHeal) && (
                   <div className="rounded-2xl bg-[#E6F4EB] border border-[#3C8D5B] p-3 space-y-2">
                     <p className="text-xs font-extrabold text-[#173A24]">
                       Вылечить пациента на этой клетке:
                     </p>
                     {healables
-                      .filter((h) => h.hasMeds || h.canFreeHeal)
-                      .map(({ patient, hasMeds, canFreeHeal }) => (
-                        <div key={patient.id} className="flex flex-wrap items-center justify-between gap-2 bg-white/80 rounded-xl p-2 border border-[#3C8D5B]/30">
+                      .filter((h) => h.hasMeds || h.canMiracleHeal)
+                      .map(({ patient, hasMeds, canMiracleHeal }) => (
+                        <div
+                          key={patient.id}
+                          className="flex flex-wrap items-center justify-between gap-2 bg-white/80 rounded-xl p-2 border border-[#3C8D5B]/30"
+                        >
                           <div className="text-xs font-bold text-[#173A24]">
                             {patient.emoji} {patient.name}{' '}
                             {!patient.isWildcard &&
                               `(${patient.needs.map((n) => MEDICINES[n].emoji).join(' ')})`}
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {hasMeds && patient.isWildcard && (
                               <>
                                 <select
@@ -694,8 +771,11 @@ export function TaskCardModal({
                                 </select>
                                 <button
                                   type="button"
+                                  disabled={claimLock}
                                   onClick={() =>
-                                    onClaimHeal(patient, false, lionWildcardMed || state.satchel[0])
+                                    handleLockedClaim(() =>
+                                      onClaimHeal(patient, false, lionWildcardMed || state.satchel[0])
+                                    )
                                   }
                                   className="btn-emerald-craft rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer"
                                 >
@@ -706,19 +786,21 @@ export function TaskCardModal({
                             {hasMeds && !patient.isWildcard && (
                               <button
                                 type="button"
-                                onClick={() => onClaimHeal(patient, false)}
+                                disabled={claimLock}
+                                onClick={() => handleLockedClaim(() => onClaimHeal(patient, false))}
                                 className="btn-emerald-craft rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer"
                               >
                                 Вылечить!
                               </button>
                             )}
-                            {canFreeHeal && (
+                            {canMiracleHeal && (
                               <button
                                 type="button"
-                                onClick={() => onClaimHeal(patient, true)}
+                                disabled={claimLock}
+                                onClick={() => handleLockedClaim(() => onClaimHeal(patient, true))}
                                 className="btn-secondary-craft rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer"
                               >
-                                Без лекарств (Айболит)
+                                Чудо-рецепт (−1 лекарство)
                               </button>
                             )}
                           </div>
@@ -727,23 +809,30 @@ export function TaskCardModal({
                   </div>
                 )}
 
-                {/* 3. Yellow cell clue / cell 3 heal */}
-                {(canOpenClue || canCell3Heal) && (
-                  <div className="rounded-2xl bg-[#FDF3DF] border border-[#D9A74A] p-3 flex flex-wrap gap-2">
+                {/* 3. Yellow cell clue / cell 3 heal / post-lock yellow note */}
+                {(canOpenClue || canCell3Heal || (isYellowCell && (state.keyStolen || state.keySolved))) && (
+                  <div className="rounded-2xl bg-[#FDF3DF] border border-[#D9A74A] p-3 flex flex-wrap items-center gap-2">
                     {canOpenClue && (
                       <button
                         type="button"
-                        onClick={onClaimClue}
+                        disabled={claimLock}
+                        onClick={() => handleLockedClaim(onClaimClue)}
                         className="btn-secondary-craft rounded-xl px-3.5 py-2 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                       >
                         <Search className="w-3.5 h-3.5 text-[#8C5A32]" />
                         Открыть 1 Улику Тайника
                       </button>
                     )}
+                    {isYellowCell && (state.keyStolen || state.keySolved) && (
+                      <p className="text-xs font-bold text-[#6E553B]">
+                        Замок уже открыт — возьмите нужное лекарство в Саквояж выше.
+                      </p>
+                    )}
                     {canCell3Heal && (
                       <button
                         type="button"
-                        onClick={onClaimCell3Heal}
+                        disabled={claimLock}
+                        onClick={() => handleLockedClaim(onClaimCell3Heal)}
                         className="btn-emerald-craft rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer"
                       >
                         Помощь Вани и Тани: Беда −1
@@ -760,7 +849,7 @@ export function TaskCardModal({
                 onClick={onClose}
                 className="btn-primary-craft rounded-xl px-5 py-2.5 text-sm font-extrabold cursor-pointer min-h-[44px]"
               >
-                {task.passed && !task.rewardClaimed ? 'Пропустить награду' : 'Закрыть'}
+                {task.passed && !task.rewardClaimed ? 'Пропустить остаток награды' : 'Закрыть'}
               </button>
             </div>
           </div>

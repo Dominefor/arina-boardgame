@@ -13,8 +13,11 @@ import { BoardView } from './components/BoardView';
 import { SuitcaseEmblem } from './components/CraftIcons';
 import {
   CheckpointChecklistModal,
+  ClueDiscoveryModal,
+  HeroSuperpowerModal,
   StartCeremonyModal,
   TurnTransitionToast,
+  TyanitolkayGiftModal,
 } from './components/GameCeremonyModals';
 import {
   BridgeMinigameModal,
@@ -33,20 +36,27 @@ import { TaskCardModal } from './components/TaskCardModal';
 import { DEFAULT_HERO_ORDER, HERO_MAP, HIDEOUTS, MEDICINES } from './game/data';
 import { getCheckpointChecklist } from './game/navigator';
 import {
+  addMedicineToSatchel,
   canCarryAllOnWater,
+  canSailOffPierTogether,
+  canUseUrgentDash,
   clampTrouble,
   consumeMedicinesForPatient,
   createInitialGameState,
   drawNextMischief,
   drawNextTask,
   getMischiefById,
-  getPlayerStage,
+  getMischiefShieldHero,
+  getTaskRewardQuota,
   hasCrocodileProtection,
   hasHeroInTeam,
+  isBlueBonusAvailable,
   maybeUnlockTyanitolkay,
+  removeMedicineFromSatchel,
 } from './game/rules';
 import {
   isSoundEnabled,
+  playBarmaleyLaugh,
   playButtonStep,
   playCardFlip,
   playClothespinSnap,
@@ -55,6 +65,14 @@ import {
   playVictoryFanfare,
   setSoundEnabled,
 } from './game/sound';
+import {
+  appendPlaytestEntry,
+  clearPlaytestLog,
+  clearSeenTaskIds,
+  loadPlaytestLog,
+  loadSeenTaskIds,
+  markTaskIdSeen,
+} from './game/storage';
 import {
   STORAGE_DRAFT_SETUP_KEY,
   STORAGE_GAME_KEY,
@@ -68,6 +86,7 @@ import {
   type MedicineId,
   type MischiefDef,
   type PatientDef,
+  type PlaytestEntry,
 } from './game/types';
 import { isMusicEnabled, musicEngine } from './utils/music';
 
@@ -110,15 +129,39 @@ function appendLog(state: GameState, msg: string): { lastEventLog: string; event
   };
 }
 
+function appendMultipleLogs(
+  state: GameState,
+  messages: string[]
+): { lastEventLog: string; eventLog: string[] } {
+  const reversed = [...messages].reverse();
+  const nextLog = [...reversed, ...state.eventLog].slice(0, 30);
+  return {
+    lastEventLog: messages[messages.length - 1] ?? state.lastEventLog,
+    eventLog: nextLog,
+  };
+}
+
+function getCellColorForId(cellId: number): ActiveTaskState['cellColor'] {
+  if ([1, 2, 12, 13, 15].includes(cellId)) return 'green';
+  if ([5, 7, 14].includes(cellId)) return 'blue';
+  if ([3, 8, 9].includes(cellId)) return 'yellow';
+  return 'red';
+}
+
 export default function App() {
   const initialDraft = useMemo(() => loadDraft(), []);
   const [savedGame, setSavedGame] = useState<GameState | null>(() => loadSavedGame());
+  const [seenTaskIds, setSeenTaskIds] = useState<number[]>(() => loadSeenTaskIds());
+  const [playtestLog, setPlaytestLog] = useState<PlaytestEntry[]>(() => loadPlaytestLog());
+
   const [gameState, setGameState] = useState<GameState | null>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       return createInitialGameState(
         ['Аня', 'Боря', 'Даша'],
-        ['aybolit', 'karudo', 'crocodile']
+        ['aybolit', 'karudo', 'crocodile'],
+        Math.random,
+        loadSeenTaskIds()
       );
     }
     return null;
@@ -146,8 +189,15 @@ export default function App() {
   const [showBridgeMinigame, setShowBridgeMinigame] = useState(false);
   const [showStormModal, setShowStormModal] = useState(false);
   const [showBumbaScout, setShowBumbaScout] = useState(false);
+  const [showHeroSuperModal, setShowHeroSuperModal] = useState(false);
   const [showFinalBlitz, setShowFinalBlitz] = useState(false);
   const [showStartCeremony, setShowStartCeremony] = useState(false);
+  const [cluePopup, setCluePopup] = useState<{
+    hideoutId: HideoutId;
+    remainingSuspects: number;
+    sourceLabel?: string;
+  } | null>(null);
+  const [showTyanitolkayGift, setShowTyanitolkayGift] = useState(false);
   const [turnToast, setTurnToast] = useState<{ playerName: string; heroId: HeroId } | null>(null);
   const [checkpointCell, setCheckpointCell] = useState<4 | 10 | 11 | 16 | null>(null);
 
@@ -235,10 +285,10 @@ export default function App() {
     }
   }, []);
 
-  const recordOutcomeStats = useCallback((victory: boolean, state: GameState) => {
+  const recordOutcomeStats = useCallback((victory: boolean, state: GameState, finalTrouble: number) => {
     if (state.statsRecorded) return;
     setStats((prev) => {
-      const rem = state.balance.troubleMax - state.trouble;
+      const rem = state.balance.troubleMax - finalTrouble;
       return {
         wins: prev.wins + (victory ? 1 : 0),
         losses: prev.losses + (victory ? 0 : 1),
@@ -249,6 +299,20 @@ export default function App() {
             : prev.bestTroubleRemaining,
       };
     });
+    const entry: PlaytestEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      dateIso: new Date().toISOString(),
+      playerCount: state.playerCount,
+      weatherName: state.weather.name,
+      heroes: state.players.map((p) => p.heroId),
+      outcome: victory ? 'victory' : 'defeat',
+      finalTrouble,
+      troubleMax: state.balance.troubleMax,
+      turns: state.turnNumber,
+      urgentDashesUsed: state.urgentDashesUsedTotal,
+      wrongTaskAnswers: state.wrongTaskAnswersTotal,
+    };
+    setPlaytestLog(appendPlaytestEntry(entry));
   }, []);
 
   const applyTroubleDelta = useCallback(
@@ -262,12 +326,12 @@ export default function App() {
         phase: isDefeat ? 'defeat' : state.phase,
         ...appendLog(
           state,
-          `${reason} (Беда: ${state.trouble} → ${nextTrouble}/${state.balance.troubleMax})`
+          `${reason} (Беда: ${state.trouble} → ${nextTrouble} из ${state.balance.troubleMax})`
         ),
       };
       if (isDefeat && !state.statsRecorded) {
-        playOopsTone();
-        recordOutcomeStats(false, state);
+        playBarmaleyLaugh();
+        recordOutcomeStats(false, state, nextTrouble);
         nextState.statsRecorded = true;
       }
       return nextState;
@@ -275,8 +339,15 @@ export default function App() {
     [recordOutcomeStats]
   );
 
+  const checkTyanitolkayGift = useCallback((before: GameState, after: GameState) => {
+    if (!before.hasTyanitolkay && after.hasTyanitolkay) {
+      playVictoryFanfare();
+      setShowTyanitolkayGift(true);
+    }
+  }, []);
+
   const handleStartNewGame = (names: string[], heroes: HeroId[]) => {
-    const fresh = createInitialGameState(names, heroes);
+    const fresh = createInitialGameState(names, heroes, Math.random, seenTaskIds);
     setGameState(fresh);
     setSavedGame(fresh);
     setStepMode(false);
@@ -284,6 +355,10 @@ export default function App() {
     setActiveMischief(null);
     setCheckpointCell(null);
     setTurnToast(null);
+    setShowHeroSuperModal(false);
+    setShowBumbaScout(false);
+    setCluePopup(null);
+    setShowTyanitolkayGift(false);
     setShowStartCeremony(true);
     if (musicOn) musicEngine.startFromGesture();
     navigateScreen('play');
@@ -301,6 +376,7 @@ export default function App() {
     setStepMode(false);
     setActiveTask(null);
     setActiveMischief(null);
+    setShowHeroSuperModal(false);
     navigateScreen('setup');
   };
 
@@ -350,11 +426,12 @@ export default function App() {
       actionsLeft: Math.max(0, gameState.actionsLeft - 1),
       ...appendLog(
         gameState,
-        `${movedNames.join(', ')} → пуговица №${targetCellId}${carryAllWater && movedNames.length > 1 ? ' (на спине Крокодила!)' : ''}.`
+        `${movedNames.join(', ')} → клетка ${targetCellId}${carryAllWater && movedNames.length > 1 ? ' (на спине Крокодила!)' : ''}.`
       ),
     };
 
     updated = maybeUnlockTyanitolkay(updated);
+    checkTyanitolkayGift(gameState, updated);
     setGameState(updated);
     setStepMode(false);
 
@@ -367,21 +444,45 @@ export default function App() {
     }
   };
 
+  // Sail off Pier (Cell 4 -> Cell 5) with everyone together
+  const handleSailOffPierTogether = () => {
+    if (!gameState || !canSailOffPierTogether(gameState)) return;
+    playButtonStep();
+    playHealChord();
+    const nextPlayers = gameState.players.map((p) => ({ ...p, position: 5 }));
+    let updated: GameState = {
+      ...gameState,
+      players: nextPlayers,
+      actionsLeft: gameState.actionsLeft > 0 ? gameState.actionsLeft - 1 : 0,
+      ...appendLog(gameState, 'Вся команда отплыла от Пристани вместе на клетку 5!'),
+    };
+    updated = maybeUnlockTyanitolkay(updated);
+    checkTyanitolkayGift(gameState, updated);
+    setGameState(updated);
+    setStepMode(false);
+  };
+
+  // Urgent Dash: +1 action for +1 Trouble (once per turn when actionsLeft === 0)
+  const handleUrgentDash = () => {
+    if (!gameState || !canUseUrgentDash(gameState)) return;
+    const base: GameState = {
+      ...gameState,
+      actionsLeft: 1,
+      urgentDashUsedThisTurn: true,
+      urgentDashesUsedTotal: gameState.urgentDashesUsedTotal + 1,
+    };
+    const next = applyTroubleDelta(base, 1, 'Срочный рывок (+1 действие)');
+    setGameState(next);
+  };
+
   // Draw Task Card
   const handleDrawTask = () => {
     if (!gameState || gameState.actionsLeft <= 0) return;
     playCardFlip();
     const active = gameState.players[gameState.activePlayerIndex];
     const { card, deckIds, discardIds } = drawNextTask(gameState);
-    const cellColor = (
-      [1, 2, 12, 13, 15].includes(active.position)
-        ? 'green'
-        : [5, 7, 14].includes(active.position)
-          ? 'blue'
-          : [3, 8, 9].includes(active.position)
-            ? 'yellow'
-            : 'red'
-    ) as ActiveTaskState['cellColor'];
+    const cellColor = getCellColorForId(active.position);
+    setSeenTaskIds(markTaskIdSeen(card.id));
 
     const scene =
       card.pantomimeScenes && card.pantomimeScenes.length > 0
@@ -397,23 +498,25 @@ export default function App() {
 
     setActiveTask({
       card,
+      cellId: active.position,
       cellColor,
       troubleSnapshot: gameState.trouble,
       playerCountSnapshot: gameState.playerCount,
       pantomimeScene: scene,
       answered: false,
       passed: null,
+      rewardQuota: getTaskRewardQuota(gameState, active.position),
+      rewardClaimedCount: 0,
       rewardClaimed: false,
     });
     setStepMode(false);
   };
 
-  const handleAvvaSwap = () => {
-    if (!gameState || !activeTask) return;
+  const handleCouncilSwapCard = () => {
+    if (!gameState || !activeTask || gameState.councilTokens <= 0) return;
     playCardFlip();
-    const active = gameState.players[gameState.activePlayerIndex];
-    const stage = getPlayerStage(active.position);
     const { card, deckIds, discardIds } = drawNextTask(gameState);
+    setSeenTaskIds(markTaskIdSeen(card.id));
     const scene =
       card.pantomimeScenes && card.pantomimeScenes.length > 0
         ? card.pantomimeScenes[Math.floor(Math.random() * card.pantomimeScenes.length)]
@@ -421,12 +524,10 @@ export default function App() {
 
     setGameState({
       ...gameState,
+      councilTokens: gameState.councilTokens - 1,
       taskDeckIds: deckIds,
       taskDiscardIds: discardIds,
-      players: gameState.players.map((p) =>
-        p.id === active.id ? { ...p, avvaSwapUsedStage: stage } : p
-      ),
-      ...appendLog(gameState, 'Собака Авва заменила карту Задания на новую!'),
+      ...appendLog(gameState, 'Потрачен Жетон Совещания — вытянута новая карточка Задания!'),
     });
 
     setActiveTask({
@@ -435,34 +536,79 @@ export default function App() {
       pantomimeScene: scene,
       answered: false,
       passed: null,
+      rewardClaimedCount: 0,
       rewardClaimed: false,
+      aybolitRetryUsed: false,
+      aybolitRetryHint: undefined,
     });
   };
 
-  const handleClaimMedicine = (med: MedicineId, replaceSlotIndex?: number) => {
+  const handleTaskAnswerResult = (passed: boolean) => {
     if (!gameState || !activeTask) return;
-    playHealChord();
-    if (replaceSlotIndex !== undefined && replaceSlotIndex >= 0 && replaceSlotIndex < gameState.satchel.length) {
-      const oldMed = gameState.satchel[replaceSlotIndex];
-      const nextSatchel = gameState.satchel.map((m, idx) => (idx === replaceSlotIndex ? med : m));
+    if (!passed) {
       setGameState({
         ...gameState,
-        satchel: nextSatchel,
-        ...appendLog(
-          gameState,
-          `В Саквояже заменили ${MEDICINES[oldMed].emoji} ${MEDICINES[oldMed].name} на ${MEDICINES[med].emoji} ${MEDICINES[med].name}.`
-        ),
+        wrongTaskAnswersTotal: gameState.wrongTaskAnswersTotal + 1,
       });
-      setActiveTask({ ...activeTask, rewardClaimed: true });
+      setActiveTask({ ...activeTask, answered: true, passed: false });
       return;
     }
-    if (gameState.satchel.length >= 4) return;
+
+    if (isBlueBonusAvailable(gameState, activeTask.cellId)) {
+      const nextTokens = Math.min(4, gameState.councilTokens + 1);
+      setGameState({
+        ...gameState,
+        councilTokens: nextTokens,
+        blueBonusCollectedCells: [...gameState.blueBonusCollectedCells, activeTask.cellId],
+        ...appendLog(
+          gameState,
+          `Синяя клетка ${activeTask.cellId} ⭐ принесла команде +1 Жетон Совещания (${nextTokens} из 4)!`
+        ),
+      });
+    }
+    setActiveTask({ ...activeTask, answered: true, passed: true });
+  };
+
+  const handleClaimMedicine = (med: MedicineId, replaceSlotIndex?: number) => {
+    if (
+      !gameState ||
+      !activeTask ||
+      activeTask.rewardClaimed ||
+      activeTask.rewardClaimedCount >= activeTask.rewardQuota
+    ) {
+      return;
+    }
+    playHealChord();
+
+    const hadFullReplace =
+      replaceSlotIndex !== undefined &&
+      replaceSlotIndex >= 0 &&
+      replaceSlotIndex < gameState.satchel.length;
+    if (!hadFullReplace && gameState.satchel.length >= 4) return;
+
+    const oldMed = hadFullReplace ? gameState.satchel[replaceSlotIndex!] : null;
+    const nextSatchel = addMedicineToSatchel(gameState.satchel, med, replaceSlotIndex);
+    const logText =
+      hadFullReplace && oldMed
+        ? `В Саквояже заменили ${MEDICINES[oldMed].emoji} ${MEDICINES[oldMed].name} на ${MEDICINES[med].emoji} ${MEDICINES[med].name}.`
+        : `Вы положили: ${MEDICINES[med].emoji} ${MEDICINES[med].name}. Теперь в Саквояже: ${nextSatchel.length} из 4.`;
+
+    const nextCount = activeTask.rewardClaimedCount + 1;
+    const finishedRewards = nextCount >= activeTask.rewardQuota;
+
     setGameState({
       ...gameState,
-      satchel: [...gameState.satchel, med],
-      ...appendLog(gameState, `В Саквояж добавлено: ${MEDICINES[med].emoji} ${MEDICINES[med].name}.`),
+      satchel: nextSatchel,
+      gardenFirstHarvestDone:
+        activeTask.cellId === 2 ? true : gameState.gardenFirstHarvestDone,
+      ...appendLog(gameState, logText),
     });
-    setActiveTask({ ...activeTask, rewardClaimed: true });
+
+    setActiveTask({
+      ...activeTask,
+      rewardClaimedCount: nextCount,
+      rewardClaimed: finishedRewards,
+    });
   };
 
   const handleDiscardMed = (slotIndex: number) => {
@@ -471,33 +617,36 @@ export default function App() {
     playClothespinSnap(false);
     setGameState({
       ...gameState,
-      satchel: gameState.satchel.filter((_, idx) => idx !== slotIndex),
+      satchel: removeMedicineFromSatchel(gameState.satchel, slotIndex),
       ...appendLog(gameState, `Из Саквояжа сброшено: ${MEDICINES[removed].emoji} ${MEDICINES[removed].name}.`),
     });
   };
 
   const applyHealPatient = (
     patient: PatientDef,
-    useFreeAybolit: boolean,
+    useMiracleRecipe: boolean,
     wildcardMed?: MedicineId
   ) => {
     if (!gameState) return;
     playHealChord();
     const active = gameState.players[gameState.activePlayerIndex];
-    const nextSatchel = useFreeAybolit
-      ? gameState.satchel
-      : consumeMedicinesForPatient(gameState.satchel, patient.needs, wildcardMed);
+    const nextSatchel = consumeMedicinesForPatient(
+      gameState.satchel,
+      patient.needs,
+      wildcardMed,
+      useMiracleRecipe
+    );
 
     let nextState: GameState = {
       ...gameState,
       satchel: nextSatchel,
       healedPatientIds: [...gameState.healedPatientIds, patient.id],
       players: gameState.players.map((p) =>
-        p.id === active.id && useFreeAybolit ? { ...p, aybolitFreeHealUsed: true } : p
+        p.id === active.id && useMiracleRecipe ? { ...p, superUsed: true } : p
       ),
       ...appendLog(
         gameState,
-        `${patient.emoji} ${patient.name} вылечен!${patient.isWildcard ? ' (Бонус: Беда −2)' : ''}`
+        `${patient.emoji} ${patient.name} вылечен!${useMiracleRecipe ? ' (Чудо-рецепт Айболита)' : ''}${patient.isWildcard ? ' (Бонус: Беда −2)' : ''}`
       ),
     };
 
@@ -505,103 +654,112 @@ export default function App() {
       nextState = applyTroubleDelta(nextState, -2, 'Львёнок здоров!');
     }
     nextState = maybeUnlockTyanitolkay(nextState);
+    checkTyanitolkayGift(gameState, nextState);
     setGameState(nextState);
   };
 
   const handleClaimClue = () => {
-    if (!gameState || !activeTask || gameState.clueDeck.length === 0) return;
+    if (
+      !gameState ||
+      !activeTask ||
+      activeTask.rewardClaimed ||
+      activeTask.rewardClaimedCount >= activeTask.rewardQuota ||
+      gameState.keyStolen ||
+      gameState.keySolved ||
+      gameState.clueDeck.length === 0
+    ) {
+      return;
+    }
     playCardFlip();
     const [revealed, ...rest] = gameState.clueDeck;
     const hDef = HIDEOUTS.find((h) => h.id === revealed);
+    const nextRevealed = [...gameState.revealedClues, revealed];
+    const nextCount = activeTask.rewardClaimedCount + 1;
     setGameState({
       ...gameState,
       clueDeck: rest,
-      revealedClues: [...gameState.revealedClues, revealed],
+      revealedClues: nextRevealed,
       ...appendLog(gameState, `Улика: «${hDef?.name ?? revealed}» — там ключа точно НЕТ!`),
     });
-    setActiveTask({ ...activeTask, rewardClaimed: true });
+    setActiveTask({
+      ...activeTask,
+      rewardClaimedCount: nextCount,
+      rewardClaimed: nextCount >= activeTask.rewardQuota,
+    });
+    setCluePopup({
+      hideoutId: revealed,
+      remainingSuspects: Math.max(1, HIDEOUTS.length - nextRevealed.length),
+      sourceLabel: 'Жёлтая пуговица',
+    });
   };
 
   const handleClaimCell3Heal = () => {
-    if (!gameState || !activeTask || gameState.cell3HealUsed) return;
+    if (
+      !gameState ||
+      !activeTask ||
+      activeTask.rewardClaimed ||
+      activeTask.rewardClaimedCount >= activeTask.rewardQuota ||
+      gameState.cell3HealUsed
+    ) {
+      return;
+    }
+    const nextCount = activeTask.rewardClaimedCount + 1;
     const next = applyTroubleDelta(
       { ...gameState, cell3HealUsed: true },
       -1,
       'Ваня и Таня помогли на тропинке!'
     );
     setGameState(next);
-    setActiveTask({ ...activeTask, rewardClaimed: true });
+    setActiveTask({
+      ...activeTask,
+      rewardClaimedCount: nextCount,
+      rewardClaimed: nextCount >= activeTask.rewardQuota,
+    });
   };
 
-  // End Turn -> Draw Mischief card
-  const handleEndTurn = () => {
-    if (!gameState) return;
+  // Draw Mischief helper (shared by standard End Turn & after Bumba automatic scout)
+  const openNextMischiefFromState = (sourceState: GameState) => {
     playCardFlip();
-    const { card, deckIds, discardIds } = drawNextMischief(gameState);
-    let shieldHeroName: string | null = null;
-    if (card.shieldBy === 'avva' && hasHeroInTeam(gameState, 'avva')) {
-      shieldHeroName = 'Собака Авва';
-    } else if (card.shieldBy === 'crocodile' && hasHeroInTeam(gameState, 'crocodile')) {
-      shieldHeroName = 'Крокодил';
-    }
+    const { card, deckIds, discardIds, reshuffled } = drawNextMischief(sourceState);
+    const shieldHeroName = getMischiefShieldHero(sourceState, card);
+    const nextLogs = reshuffled
+      ? appendLog(sourceState, 'Колода Козней закончилась — сброс перемешан!')
+      : {};
     setGameState({
-      ...gameState,
+      ...sourceState,
       mischiefDeckIds: deckIds,
       mischiefDiscardIds: discardIds,
       lastMischief: card,
+      ...nextLogs,
     });
     setActiveMischief({ card, shieldHeroName });
   };
 
-  const handleApplyMischief = (
-    choice: 'default' | 'drop_med' | 'trouble_plus2',
-    medIndex?: number
-  ) => {
-    if (!gameState || !activeMischief) return;
-    const { card, shieldHeroName } = activeMischief;
-    let nextState = { ...gameState };
-
-    if (shieldHeroName) {
-      nextState = {
-        ...nextState,
-        ...appendLog(nextState, `${shieldHeroName} отменил(а) кознь «${card.title}».`),
-      };
-    } else if (choice === 'drop_med' && medIndex !== undefined) {
-      const removed = nextState.satchel[medIndex];
-      const nextSatchel = nextState.satchel.filter((_, i) => i !== medIndex);
-      playClothespinSnap(false);
-      nextState = {
-        ...nextState,
-        satchel: nextSatchel,
-        ...appendLog(
-          nextState,
-          `По козни сброшено лекарство: ${MEDICINES[removed].emoji} ${MEDICINES[removed].name}.`
-        ),
-      };
-    } else if (choice === 'trouble_plus2') {
-      nextState = applyTroubleDelta(nextState, 2, card.title);
-    } else {
-      nextState = applyTroubleDelta(nextState, card.troubleDelta, card.title);
+  // End Turn -> if Bumba, scout 2 cards first; otherwise draw Mischief immediately
+  const handleEndTurn = () => {
+    if (!gameState) return;
+    const active = gameState.players[gameState.activePlayerIndex];
+    if (active.heroId === 'bumba') {
+      let current = gameState;
+      if (current.mischiefDeckIds.length < 2) {
+        // Ensure top 2 are available by merging discard if needed via drawNextMischief rules
+        const allIds = Array.from({ length: 16 }, (_, i) => i + 1);
+        const existing = new Set(current.mischiefDeckIds);
+        const restShuffled = allIds.filter((id) => !existing.has(id));
+        restShuffled.sort(() => Math.random() - 0.5);
+        current = {
+          ...current,
+          mischiefDeckIds: [...current.mischiefDeckIds, ...restShuffled],
+          mischiefDiscardIds: [],
+          ...appendLog(current, 'Колода Козней закончилась — сброс перемешан!'),
+        };
+        setGameState(current);
+      }
+      playCardFlip();
+      setShowBumbaScout(true);
+      return;
     }
-
-    let nextTurnPlayer: { playerName: string; heroId: HeroId } | null = null;
-    if (nextState.phase === 'playing') {
-      const nextIdx = (nextState.activePlayerIndex + 1) % nextState.players.length;
-      const np = nextState.players[nextIdx];
-      nextTurnPlayer = { playerName: np.name, heroId: np.heroId };
-      nextState = {
-        ...nextState,
-        activePlayerIndex: nextIdx,
-        turnNumber: nextState.turnNumber + 1,
-        actionsLeft: 2,
-        councilActiveThisTurn: false,
-      };
-    }
-
-    setGameState(nextState);
-    setActiveMischief(null);
-    setStepMode(false);
-    if (nextTurnPlayer) setTurnToast(nextTurnPlayer);
+    openNextMischiefFromState(gameState);
   };
 
   const bumbaTopTwo = useMemo(() => {
@@ -614,32 +772,121 @@ export default function App() {
     const [first, second, ...rest] = gameState.mischiefDeckIds;
     const nextDeck = putFirstOnTop ? [first, ...rest, second] : [second, ...rest, first];
     const active = gameState.players[gameState.activePlayerIndex];
-    setGameState({
+    const updated: GameState = {
       ...gameState,
       mischiefDeckIds: nextDeck.filter((x) => x !== undefined),
       players: gameState.players.map((p) =>
         p.id === active.id ? { ...p, bumbaScoutedTurn: gameState.turnNumber } : p
       ),
-      ...appendLog(gameState, 'Сова Бумба навела порядок в колоде КОЗНИ!'),
-    });
+      ...appendLog(gameState, 'Сова Бумба выбрала верхнюю карту КОЗНИ!'),
+    };
     setShowBumbaScout(false);
+    openNextMischiefFromState(updated);
+  };
+
+  const advanceTurnAfterMischief = (baseState: GameState) => {
+    let nextTurnPlayer: { playerName: string; heroId: HeroId } | null = null;
+    let nextState = baseState;
+    if (nextState.phase === 'playing') {
+      const nextIdx = (nextState.activePlayerIndex + 1) % nextState.players.length;
+      const np = nextState.players[nextIdx];
+      nextTurnPlayer = { playerName: np.name, heroId: np.heroId };
+      nextState = {
+        ...nextState,
+        activePlayerIndex: nextIdx,
+        turnNumber: nextState.turnNumber + 1,
+        actionsLeft: 2,
+        urgentDashUsedThisTurn: false,
+        councilActiveThisTurn: false,
+      };
+    }
+    setGameState(nextState);
+    setActiveMischief(null);
+    setStepMode(false);
+    if (nextTurnPlayer) setTurnToast(nextTurnPlayer);
+  };
+
+  const handleApplyMischief = (
+    choice: 'default' | 'drop_med' | 'trouble_plus2' | 'reward_med' | 'reward_trouble',
+    param?: number | MedicineId
+  ) => {
+    if (!gameState || !activeMischief) return;
+    const { card, shieldHeroName } = activeMischief;
+    let nextState = { ...gameState };
+
+    if (shieldHeroName) {
+      nextState = {
+        ...nextState,
+        ...appendLog(nextState, `${shieldHeroName} смягчил(а) кознь «${card.title}» (Беда +0).`),
+      };
+    } else if (choice === 'reward_med' && typeof param === 'string') {
+      playHealChord();
+      const nextSatchel = addMedicineToSatchel(nextState.satchel, param);
+      nextState = {
+        ...nextState,
+        satchel: nextSatchel,
+        ...appendLog(
+          nextState,
+          `Ласточка принесла ${MEDICINES[param].emoji} ${MEDICINES[param].name}! Теперь в Саквояже: ${nextSatchel.length} из 4.`
+        ),
+      };
+    } else if (choice === 'reward_trouble') {
+      nextState = applyTroubleDelta(nextState, -1, card.title);
+    } else if (choice === 'drop_med' && typeof param === 'number') {
+      const removed = nextState.satchel[param];
+      const nextSatchel = removeMedicineFromSatchel(nextState.satchel, param);
+      playClothespinSnap(false);
+      nextState = {
+        ...nextState,
+        satchel: nextSatchel,
+        ...appendLog(
+          nextState,
+          `По козни сброшено лекарство: ${MEDICINES[removed].emoji} ${MEDICINES[removed].name}.`
+        ),
+      };
+    } else if (choice === 'trouble_plus2') {
+      nextState = applyTroubleDelta(nextState, card.dropMedicineTroubleAlt ?? 2, card.title);
+    } else {
+      if (card.troubleDelta === 0) {
+        nextState = {
+          ...nextState,
+          ...appendLog(nextState, `${card.title} — Беда не сдвинулась!`),
+        };
+      } else {
+        nextState = applyTroubleDelta(nextState, card.troubleDelta, card.title);
+      }
+    }
+
+    advanceTurnAfterMischief(nextState);
+  };
+
+  const handleAvvaSuperCancel = () => {
+    if (!gameState || !activeMischief) return;
+    const avva = gameState.players.find((p) => p.heroId === 'avva' && !p.superUsed);
+    if (!avva) return;
+    const nextState: GameState = {
+      ...gameState,
+      players: gameState.players.map((p) => (p.id === avva.id ? { ...p, superUsed: true } : p)),
+      ...appendLog(
+        gameState,
+        `Собака Авва применила Суперсилу «Громкий лай» и отменила кознь «${activeMischief.card.title}»!`
+      ),
+    };
+    advanceTurnAfterMischief(nextState);
   };
 
   const activePlayer = gameState ? gameState.players[gameState.activePlayerIndex] : null;
-  const canAvvaSwap = Boolean(
-    activePlayer &&
-      activePlayer.heroId === 'avva' &&
-      activePlayer.avvaSwapUsedStage !== getPlayerStage(activePlayer.position)
+  const canAvvaSuperCancel = Boolean(
+    gameState && gameState.players.some((p) => p.heroId === 'avva' && !p.superUsed)
   );
-  const hasFreeKarudoTry = Boolean(
-    activePlayer && activePlayer.heroId === 'karudo' && !activePlayer.karudoFreeKeyUsed
-  );
+  const karudoPlayer = gameState?.players.find((p) => p.heroId === 'karudo');
+  const hasKarudoSuper = Boolean(karudoPlayer && !karudoPlayer.superUsed);
 
   return (
     <div className="min-h-screen kraft-surface flex flex-col">
       {/* Compact Header with Music + Effects toggles + New Game */}
-      <header className="pt-safe sticky top-0 z-30 bg-[#EADBC0]/95 backdrop-blur-sm border-b-2 border-[#C9AE83]">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-11 flex items-center justify-between gap-2">
+      <header className="no-print pt-safe sticky top-0 z-30 bg-[#EADBC0]/95 backdrop-blur-sm border-b-2 border-[#C9AE83]">
+        <div className="max-w-[1220px] mx-auto px-3 sm:px-4 h-11 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => navigateScreen(gameState ? 'play' : 'setup')}
@@ -721,6 +968,8 @@ export default function App() {
             onToggleStepMode={() => setStepMode((s) => !s)}
             onMoveToCell={handleMoveToCell}
             onDrawTask={handleDrawTask}
+            onUrgentDash={handleUrgentDash}
+            onSailOffPierTogether={handleSailOffPierTogether}
             onEndTurn={handleEndTurn}
             onUseCouncil={() => {
               if (gameState.councilTokens <= 0 || gameState.councilActiveThisTurn) return;
@@ -737,11 +986,11 @@ export default function App() {
             onOpenHistory={() => setShowHistory(true)}
             onOpenKeyMinigame={() => setShowKeyMinigame(true)}
             onOpenBridgeMinigame={() => setShowBridgeMinigame(true)}
-            onOpenBumbaScout={() => setShowBumbaScout(true)}
+            onOpenHeroSuperpower={() => setShowHeroSuperModal(true)}
             onOpenCheckpoint={(cellId) => setCheckpointCell(cellId)}
             onDiscardMed={handleDiscardMed}
-            onDirectHeal={(patient, useFreeAybolit, wildcardMed) =>
-              applyHealPatient(patient, useFreeAybolit, wildcardMed)
+            onDirectHeal={(patient, useMiracleRecipe, wildcardMed) =>
+              applyHealPatient(patient, useMiracleRecipe, wildcardMed)
             }
             onStartFinalBlitz={() => setShowFinalBlitz(true)}
             onSandboxMoveActive={(cellId) => {
@@ -749,13 +998,13 @@ export default function App() {
               const nextPlayers = gameState.players.map((p, idx) =>
                 idx === gameState.activePlayerIndex ? { ...p, position: cellId } : p
               );
-              setGameState(
-                maybeUnlockTyanitolkay({
-                  ...gameState,
-                  players: nextPlayers,
-                  ...appendLog(gameState, `[Песочница] Перемещено на пуговицу №${cellId}.`),
-                })
-              );
+              const after = maybeUnlockTyanitolkay({
+                ...gameState,
+                players: nextPlayers,
+                ...appendLog(gameState, `[Песочница] Перемещено на клетку ${cellId}.`),
+              });
+              checkTyanitolkayGift(gameState, after);
+              setGameState(after);
             }}
             onSandboxDeltaTrouble={(delta) =>
               setGameState(applyTroubleDelta(gameState, delta, '[Песочница] Шкала Беды'))
@@ -765,7 +1014,7 @@ export default function App() {
               playHealChord();
               setGameState({
                 ...gameState,
-                satchel: [...gameState.satchel, med],
+                satchel: addMedicineToSatchel(gameState.satchel, med),
               });
             }}
             onSandboxUnlockAll={() => {
@@ -785,15 +1034,21 @@ export default function App() {
               });
             }}
             onSandboxToggleTyanitolkay={() => {
-              playHealChord();
+              const nextVal = !gameState.hasTyanitolkay;
+              if (nextVal) {
+                playVictoryFanfare();
+                setShowTyanitolkayGift(true);
+              } else {
+                playHealChord();
+              }
               setGameState({
                 ...gameState,
-                hasTyanitolkay: !gameState.hasTyanitolkay,
+                hasTyanitolkay: nextVal,
               });
             }}
             onSandboxTriggerVictory={() => {
               playVictoryFanfare();
-              recordOutcomeStats(true, gameState);
+              recordOutcomeStats(true, gameState, gameState.trouble);
               setGameState({ ...gameState, phase: 'victory', statsRecorded: true });
             }}
           />
@@ -803,6 +1058,11 @@ export default function App() {
           <ReferenceView
             sandboxMode={Boolean(gameState?.sandboxMode)}
             hasActiveGame={Boolean(gameState)}
+            playtestLog={playtestLog}
+            onClearPlaytestLog={() => {
+              clearPlaytestLog();
+              setPlaytestLog([]);
+            }}
             onToggleSandbox={() => {
               if (!gameState) return;
               setGameState({ ...gameState, sandboxMode: !gameState.sandboxMode });
@@ -813,6 +1073,11 @@ export default function App() {
         {screen === 'rules' && (
           <RulesView
             stats={stats}
+            seenTasksCount={seenTaskIds.length}
+            onClearSeenTasks={() => {
+              clearSeenTaskIds();
+              setSeenTaskIds([]);
+            }}
             soundEnabled={soundOn}
             onToggleSound={handleToggleSound}
             musicEnabled={musicOn}
@@ -827,7 +1092,7 @@ export default function App() {
       {/* Clean 3-tab Bottom Navigation with iPhone safe-area padding */}
       <nav
         aria-label="Основная навигация"
-        className="fixed bottom-0 left-0 right-0 z-30 bg-[#EADBC0]/95 backdrop-blur-md border-t-2 border-[#C9AE83] pb-nav-safe px-2.5 sm:px-3"
+        className="no-print fixed bottom-0 left-0 right-0 z-30 bg-[#EADBC0]/95 backdrop-blur-md border-t-2 border-[#C9AE83] pb-nav-safe px-2.5 sm:px-3"
       >
         <div className="max-w-md mx-auto grid grid-cols-3 gap-1.5 pt-1">
           <NavButton
@@ -860,18 +1125,29 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Active Modals */}
-      {gameState && activeTask && (
+      {/* Active Modals (scoped to play screen so Reference/Rules tabs stay unobstructed) */}
+      {screen === 'play' && gameState && activeTask && (
         <TaskCardModal
           task={activeTask}
           state={gameState}
-          canAvvaSwap={canAvvaSwap}
-          onAvvaSwap={handleAvvaSwap}
-          onAnswerResult={(passed) => setActiveTask({ ...activeTask, answered: true, passed })}
+          onAnswerResult={handleTaskAnswerResult}
+          onAybolitRetry={(hint) =>
+            setActiveTask({
+              ...activeTask,
+              aybolitRetryUsed: true,
+              aybolitRetryHint: hint,
+            })
+          }
+          onCouncilSwapCard={handleCouncilSwapCard}
           onClaimMedicine={handleClaimMedicine}
-          onClaimHeal={(patient, useFreeAybolit, wildcardMed) => {
-            applyHealPatient(patient, useFreeAybolit, wildcardMed);
-            setActiveTask({ ...activeTask, rewardClaimed: true });
+          onClaimHeal={(patient, useMiracleRecipe, wildcardMed) => {
+            applyHealPatient(patient, useMiracleRecipe, wildcardMed);
+            const nextCount = activeTask.rewardClaimedCount + 1;
+            setActiveTask({
+              ...activeTask,
+              rewardClaimedCount: nextCount,
+              rewardClaimed: nextCount >= activeTask.rewardQuota,
+            });
           }}
           onClaimClue={handleClaimClue}
           onClaimCell3Heal={handleClaimCell3Heal}
@@ -879,24 +1155,27 @@ export default function App() {
         />
       )}
 
-      {gameState && activeMischief && (
+      {screen === 'play' && gameState && activeMischief && activePlayer && (
         <MischiefModal
           card={activeMischief.card}
+          playerPosition={activePlayer.position}
           shieldHeroName={activeMischief.shieldHeroName}
+          canAvvaSuperCancel={canAvvaSuperCancel}
           satchel={gameState.satchel}
+          onAvvaSuperCancel={handleAvvaSuperCancel}
           onApply={handleApplyMischief}
           onClose={() => setActiveMischief(null)}
         />
       )}
 
-      {gameState && showNotebook && (
+      {screen === 'play' && gameState && showNotebook && (
         <NotebookModal state={gameState} onClose={() => setShowNotebook(false)} />
       )}
 
-      {showCheatSheet && <CheatSheetModal onClose={() => setShowCheatSheet(false)} />}
+      {screen === 'play' && showCheatSheet && <CheatSheetModal onClose={() => setShowCheatSheet(false)} />}
 
       {/* Event History Modal */}
-      {gameState && showHistory && (
+      {screen === 'play' && gameState && showHistory && (
         <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" className="stitched-card rounded-3xl w-full max-w-md p-5 animate-card-reveal max-h-[80vh] flex flex-col">
             <div className="flex items-center justify-between mb-3">
@@ -926,16 +1205,187 @@ export default function App() {
         </div>
       )}
 
-      {gameState && showBumbaScout && (
+      {screen === 'play' && gameState && showBumbaScout && activePlayer && (
         <BumbaScoutModal
           topTwo={bumbaTopTwo}
+          playerPosition={activePlayer.position}
           onPickOrder={handleBumbaPickOrder}
-          onClose={() => setShowBumbaScout(false)}
+        />
+      )}
+
+      {screen === 'play' && gameState && showHeroSuperModal && activePlayer && !activePlayer.superUsed && (
+        <HeroSuperpowerModal
+          state={gameState}
+          heroId={activePlayer.heroId}
+          onBumbaChoice={(choice, med, replaceSlot) => {
+            playHealChord();
+            const nextTokens = Math.min(4, gameState.councilTokens + 1);
+            let updated: GameState = {
+              ...gameState,
+              councilTokens: nextTokens,
+              players: gameState.players.map((p) =>
+                p.id === activePlayer.id ? { ...p, superUsed: true } : p
+              ),
+            };
+            if (choice === 'trouble') {
+              updated = applyTroubleDelta(
+                updated,
+                -1,
+                'Сова Бумба («Вещая мудрость»): +1 Жетон Совещания и Беда −1'
+              );
+            } else if (!updated.keyStolen && updated.clueDeck.length > 0) {
+              const [revealed, ...rest] = updated.clueDeck;
+              const hDef = HIDEOUTS.find((h) => h.id === revealed);
+              const nextRevealed = [...updated.revealedClues, revealed];
+              updated = {
+                ...updated,
+                clueDeck: rest,
+                revealedClues: nextRevealed,
+                ...appendLog(
+                  updated,
+                  `Сова Бумба («Вещая мудрость»): +1 Совещание и Улика «${hDef?.name ?? revealed}»!`
+                ),
+              };
+              setCluePopup({
+                hideoutId: revealed,
+                remainingSuspects: Math.max(1, HIDEOUTS.length - nextRevealed.length),
+                sourceLabel: 'Сова Бумба',
+              });
+            } else if (med) {
+              const nextSatchel = addMedicineToSatchel(updated.satchel, med, replaceSlot);
+              updated = {
+                ...updated,
+                satchel: nextSatchel,
+                ...appendLog(
+                  updated,
+                  `Сова Бумба («Вещая мудрость»): +1 Совещание и ${MEDICINES[med].emoji} ${MEDICINES[med].name} (${nextSatchel.length} из 4)!`
+                ),
+              };
+            }
+            setGameState(updated);
+            setShowHeroSuperModal(false);
+          }}
+          onChichiBuildBridge={() => {
+            playVictoryFanfare();
+            setGameState({
+              ...gameState,
+              bridgeCrossed: true,
+              players: gameState.players.map((p) =>
+                p.id === activePlayer.id ? { ...p, superUsed: true } : p
+              ),
+              ...appendLog(
+                gameState,
+                'Обезьянка Чичи («Тропинка в кронах»): живой мост на клетке 11 построен сразу!'
+              ),
+            });
+            setShowHeroSuperModal(false);
+          }}
+          onChichiMedicine={(med, replaceSlot) => {
+            playHealChord();
+            const nextSatchel = addMedicineToSatchel(gameState.satchel, med, replaceSlot);
+            setGameState({
+              ...gameState,
+              satchel: nextSatchel,
+              players: gameState.players.map((p) =>
+                p.id === activePlayer.id ? { ...p, superUsed: true } : p
+              ),
+              ...appendLog(
+                gameState,
+                `Обезьянка Чичи принесла ${MEDICINES[med].emoji} ${MEDICINES[med].name}. В Саквояже: ${nextSatchel.length} из 4.`
+              ),
+            });
+            setShowHeroSuperModal(false);
+          }}
+          onChichiReduceTrouble={() => {
+            const updated = applyTroubleDelta(
+              {
+                ...gameState,
+                players: gameState.players.map((p) =>
+                  p.id === activePlayer.id ? { ...p, superUsed: true } : p
+                ),
+              },
+              -1,
+              'Обезьянка Чичи («Тропинка в кронах»)'
+            );
+            setGameState(updated);
+            setShowHeroSuperModal(false);
+          }}
+          onCrocodilePullFriend={(friendId) => {
+            playButtonStep();
+            playHealChord();
+            const friend = gameState.players.find((p) => p.id === friendId);
+            const updated = maybeUnlockTyanitolkay({
+              ...gameState,
+              players: gameState.players.map((p) => {
+                if (p.id === activePlayer.id) return { ...p, superUsed: true };
+                if (p.id === friendId) return { ...p, position: activePlayer.position };
+                return p;
+              }),
+              ...appendLog(
+                gameState,
+                `Крокодил («Рывок по волнам») перенёс игрока ${friend?.name ?? ''} на клетку ${activePlayer.position}!`
+              ),
+            });
+            checkTyanitolkayGift(gameState, updated);
+            setGameState(updated);
+            setShowHeroSuperModal(false);
+          }}
+          onKarudoClue={() => {
+            if (gameState.clueDeck.length === 0) return;
+            playCardFlip();
+            const [revealed, ...rest] = gameState.clueDeck;
+            const hDef = HIDEOUTS.find((h) => h.id === revealed);
+            const nextRevealed = [...gameState.revealedClues, revealed];
+            setGameState({
+              ...gameState,
+              clueDeck: rest,
+              revealedClues: nextRevealed,
+              players: gameState.players.map((p) =>
+                p.id === activePlayer.id ? { ...p, superUsed: true } : p
+              ),
+              ...appendLog(
+                gameState,
+                `Попугай Карудо («Ловкий клюв») открыл Улику: «${hDef?.name ?? revealed}»!`
+              ),
+            });
+            setShowHeroSuperModal(false);
+            setCluePopup({
+              hideoutId: revealed,
+              remainingSuspects: Math.max(1, HIDEOUTS.length - nextRevealed.length),
+              sourceLabel: 'Попугай Карудо',
+            });
+          }}
+          onKarudoMedicine={(med, replaceSlot) => {
+            playHealChord();
+            const nextSatchel = addMedicineToSatchel(gameState.satchel, med, replaceSlot);
+            setGameState({
+              ...gameState,
+              satchel: nextSatchel,
+              players: gameState.players.map((p) =>
+                p.id === activePlayer.id ? { ...p, superUsed: true } : p
+              ),
+              ...appendLog(
+                gameState,
+                `Попугай Карудо («Ловкий клюв») принёс ${MEDICINES[med].emoji} ${MEDICINES[med].name}. В Саквояже: ${nextSatchel.length} из 4.`
+              ),
+            });
+            setShowHeroSuperModal(false);
+          }}
+          onClose={() => setShowHeroSuperModal(false)}
         />
       )}
 
       {gameState && showStormModal && (
         <StormModal
+          councilTokens={gameState.councilTokens}
+          onUseCouncilReroll={() => {
+            if (gameState.councilTokens <= 0) return;
+            setGameState({
+              ...gameState,
+              councilTokens: gameState.councilTokens - 1,
+              ...appendLog(gameState, 'Потрачен Жетон Совещания в Морской Буре!'),
+            });
+          }}
           onResult={(safe) => {
             if (!safe) {
               setGameState(applyTroubleDelta(gameState, 1, 'Морская буря накрыла лодку!'));
@@ -950,12 +1400,34 @@ export default function App() {
         />
       )}
 
-      {gameState && showKeyMinigame && (
+      {screen === 'play' && gameState && showKeyMinigame && (
         <KeyMinigameModal
           state={gameState}
-          hasFreeKarudoTry={hasFreeKarudoTry}
-          onWrongGuess={(hideoutId: HideoutId, usedFreeKarudo: boolean) => {
-            const active = gameState.players[gameState.activePlayerIndex];
+          hasKarudoSuper={hasKarudoSuper}
+          onKarudoRevealClue={() => {
+            if (!karudoPlayer || gameState.clueDeck.length === 0) return;
+            const [revealed, ...rest] = gameState.clueDeck;
+            const hDef = HIDEOUTS.find((h) => h.id === revealed);
+            const nextRevealed = [...gameState.revealedClues, revealed];
+            setGameState({
+              ...gameState,
+              clueDeck: rest,
+              revealedClues: nextRevealed,
+              players: gameState.players.map((p) =>
+                p.id === karudoPlayer.id ? { ...p, superUsed: true, karudoFreeKeyUsed: true } : p
+              ),
+              ...appendLog(
+                gameState,
+                `Попугай Карудо («Ловкий клюв») открыл Улику: «${hDef?.name ?? revealed}»!`
+              ),
+            });
+            setCluePopup({
+              hideoutId: revealed,
+              remainingSuspects: Math.max(1, HIDEOUTS.length - nextRevealed.length),
+              sourceLabel: 'Попугай Карудо',
+            });
+          }}
+          onWrongGuess={(hideoutId: HideoutId, usedKarudoSuper: boolean) => {
             let next: GameState = {
               ...gameState,
               revealedClues: gameState.revealedClues.includes(hideoutId)
@@ -963,11 +1435,20 @@ export default function App() {
                 : [...gameState.revealedClues, hideoutId],
               clueDeck: gameState.clueDeck.filter((id) => id !== hideoutId),
               players: gameState.players.map((p) =>
-                p.id === active.id && usedFreeKarudo ? { ...p, karudoFreeKeyUsed: true } : p
+                karudoPlayer && p.id === karudoPlayer.id && usedKarudoSuper
+                  ? { ...p, superUsed: true, karudoFreeKeyUsed: true }
+                  : p
               ),
             };
-            if (!usedFreeKarudo) {
+            if (!usedKarudoSuper) {
               next = applyTroubleDelta(next, 1, 'Пустой тайник при поиске ключа');
+            } else {
+              next = {
+                ...next,
+                ...appendMultipleLogs(next, [
+                  'Попугай Карудо («Ловкий клюв») спас от Беды при проверке тайника!',
+                ]),
+              };
             }
             setGameState(next);
           }}
@@ -994,12 +1475,26 @@ export default function App() {
       {gameState && showBridgeMinigame && (
         <BridgeMinigameModal
           linksCount={gameState.balance.bridgeLinks}
-          hasChichi={hasHeroInTeam(gameState, 'chichi')}
-          onBridgeDone={() => {
+          hasChichi={Boolean(
+            gameState.players.find((p) => p.heroId === 'chichi' && !p.superUsed)
+          )}
+          onBridgeDone={(usedChichiSuper) => {
+            const chichi = gameState.players.find((p) => p.heroId === 'chichi');
             setGameState({
               ...gameState,
               bridgeCrossed: true,
-              ...appendLog(gameState, 'Обезьяний мост построен! Дорога в джунгли свободна!'),
+              players:
+                usedChichiSuper && chichi
+                  ? gameState.players.map((p) =>
+                      p.id === chichi.id ? { ...p, superUsed: true } : p
+                    )
+                  : gameState.players,
+              ...appendLog(
+                gameState,
+                usedChichiSuper
+                  ? 'Обезьянка Чичи применила «Тропинку в кронах» — мост построен мгновенно!'
+                  : 'Обезьяний мост построен! Дорога в джунгли свободна!'
+              ),
             });
             setShowBridgeMinigame(false);
           }}
@@ -1009,9 +1504,18 @@ export default function App() {
 
       {gameState && showFinalBlitz && (
         <FinalBlitzModal
+          councilTokens={gameState.councilTokens}
+          onUseCouncilBypass={() => {
+            if (gameState.councilTokens <= 0) return;
+            setGameState({
+              ...gameState,
+              councilTokens: gameState.councilTokens - 1,
+              ...appendLog(gameState, 'Потрачен Жетон Совещания в финальном блице!'),
+            });
+          }}
           onVictory={() => {
             setShowFinalBlitz(false);
-            recordOutcomeStats(true, gameState);
+            recordOutcomeStats(true, gameState, gameState.trouble);
             setGameState({
               ...gameState,
               phase: 'victory',
@@ -1022,7 +1526,7 @@ export default function App() {
         />
       )}
 
-      {gameState && showStartCeremony && (
+      {screen === 'play' && gameState && showStartCeremony && (
         <StartCeremonyModal
           state={gameState}
           onDone={() => {
@@ -1032,22 +1536,41 @@ export default function App() {
         />
       )}
 
-      {turnToast && !showStartCeremony && !activeMischief && (
-        <TurnTransitionToast
-          playerName={turnToast.playerName}
-          heroId={turnToast.heroId}
-          onSkip={() => setTurnToast(null)}
+      {screen === 'play' && cluePopup && (
+        <ClueDiscoveryModal
+          hideoutId={cluePopup.hideoutId}
+          remainingSuspects={cluePopup.remainingSuspects}
+          sourceLabel={cluePopup.sourceLabel}
+          onClose={() => setCluePopup(null)}
         />
       )}
 
-      {gameState && checkpointCell !== null && (
+      {screen === 'play' && showTyanitolkayGift && (
+        <TyanitolkayGiftModal onClose={() => setShowTyanitolkayGift(false)} />
+      )}
+
+      {screen === 'play' &&
+        turnToast &&
+        !showStartCeremony &&
+        !activeMischief &&
+        !showBumbaScout &&
+        !cluePopup &&
+        !showTyanitolkayGift && (
+          <TurnTransitionToast
+            playerName={turnToast.playerName}
+            heroId={turnToast.heroId}
+            onSkip={() => setTurnToast(null)}
+          />
+        )}
+
+      {screen === 'play' && gameState && checkpointCell !== null && (
         <CheckpointChecklistModal
           checklist={getCheckpointChecklist(gameState, checkpointCell)}
           onClose={() => setCheckpointCell(null)}
         />
       )}
 
-      {gameState && (gameState.phase === 'victory' || gameState.phase === 'defeat') && (
+      {screen === 'play' && gameState && (gameState.phase === 'victory' || gameState.phase === 'defeat') && (
         <OutcomeModal
           victory={gameState.phase === 'victory'}
           state={gameState}

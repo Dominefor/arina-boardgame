@@ -5,6 +5,7 @@ import {
   HIDEOUTS,
   HOME_PATIENTS_POOL,
   LION_PATIENT,
+  MEDICINES,
   MISCHIEF_DECK,
   SWALLOW_CIPHER_WORDS,
   TASK_DECK,
@@ -20,6 +21,7 @@ import type {
   PatientDef,
   PlayerState,
   TaskCardDef,
+  WeatherDef,
 } from './types';
 
 export function getBalanceConfig(playerCount: number): BalanceConfig {
@@ -31,7 +33,7 @@ export function getBalanceConfig(playerCount: number): BalanceConfig {
       troubleStart: 1,
       startMedicines: 1,
       pierPatientsRequired: 2,
-      pierMedicinesRequired: 2,
+      pierMedicinesRequired: 1,
       africaPatientsCount: 2,
       councilTokensStart: 2,
       bridgeLinks: 4,
@@ -44,7 +46,7 @@ export function getBalanceConfig(playerCount: number): BalanceConfig {
       troubleStart: 0,
       startMedicines: 1,
       pierPatientsRequired: 2,
-      pierMedicinesRequired: 2,
+      pierMedicinesRequired: 1,
       africaPatientsCount: 2,
       councilTokensStart: 3,
       bridgeLinks: 5,
@@ -56,7 +58,7 @@ export function getBalanceConfig(playerCount: number): BalanceConfig {
     troubleStart: 0,
     startMedicines: 2,
     pierPatientsRequired: 3,
-    pierMedicinesRequired: 3,
+    pierMedicinesRequired: 2,
     africaPatientsCount: 3,
     councilTokensStart: 4,
     bridgeLinks: count + 1,
@@ -72,10 +74,55 @@ export function shuffle<T>(items: T[], rng: () => number = Math.random): T[] {
   return arr;
 }
 
+export function buildPrioritizedTaskQueue(
+  seenTaskIds: number[] = [],
+  rng: () => number = Math.random
+): number[] {
+  const seenSet = new Set(seenTaskIds);
+  const allIds = TASK_DECK.map((c) => c.id);
+  const unseen = shuffle(
+    allIds.filter((id) => !seenSet.has(id)),
+    rng
+  );
+  const seen = shuffle(
+    allIds.filter((id) => seenSet.has(id)),
+    rng
+  );
+  return [...unseen, ...seen];
+}
+
+export function addMedicineToSatchel(
+  satchel: readonly MedicineId[],
+  med: MedicineId,
+  replaceSlotIndex?: number
+): MedicineId[] {
+  if (
+    replaceSlotIndex !== undefined &&
+    replaceSlotIndex >= 0 &&
+    replaceSlotIndex < satchel.length
+  ) {
+    return satchel.map((m, idx) => (idx === replaceSlotIndex ? med : m));
+  }
+  if (satchel.length >= 4) {
+    return [...satchel];
+  }
+  return [...satchel, med];
+}
+
+export function removeMedicineFromSatchel(
+  satchel: readonly MedicineId[],
+  slotIndex: number
+): MedicineId[] {
+  if (slotIndex < 0 || slotIndex >= satchel.length) return [...satchel];
+  return satchel.filter((_, idx) => idx !== slotIndex);
+}
+
 export function createInitialGameState(
   playerNames: string[],
   heroIds: HeroId[],
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  seenTaskIds: number[] = [],
+  forcedWeather?: WeatherDef
 ): GameState {
   const playerCount = Math.max(2, Math.min(5, playerNames.length));
   const balance = getBalanceConfig(playerCount);
@@ -96,16 +143,19 @@ export function createInitialGameState(
     name: (playerNames[idx] || '').trim() || `Игрок ${idx + 1}`,
     heroId: uniqueHeroes[idx],
     position: 1,
+    superUsed: false,
     aybolitFreeHealUsed: false,
     karudoFreeKeyUsed: false,
-    avvaSwapUsedStage: -1,
     bumbaScoutedTurn: -1,
   }));
 
-  const allMeds: MedicineId[] = ['instrument', 'drops', 'bandage', 'mustard'];
-  const startSatchel = shuffle(allMeds, rng).slice(0, balance.startMedicines);
+  const weather = forcedWeather || shuffle(WEATHER_CARDS, rng)[0];
+  const rainbowBonus = weather.ruleTag === 'rainbow' ? 1 : 0;
+  const startMedCount = Math.min(4, balance.startMedicines + rainbowBonus);
 
-  const weather = shuffle(WEATHER_CARDS, rng)[0];
+  const allMeds: MedicineId[] = ['instrument', 'drops', 'bandage', 'mustard'];
+  const startSatchel = shuffle(allMeds, rng).slice(0, startMedCount);
+
   const homePatients = shuffle(HOME_PATIENTS_POOL, rng).slice(0, balance.pierPatientsRequired);
   const africaPatients = shuffle(AFRICA_PATIENTS_POOL, rng).slice(0, balance.africaPatientsCount);
 
@@ -116,6 +166,9 @@ export function createInitialGameState(
   const secretHideout = hideoutOrder[0];
   const clueDeck = hideoutOrder.slice(1);
 
+  const startMedNames = startSatchel.map((m) => MEDICINES[m].name).join(', ');
+  const startLog = `Партия началась! Погода: «${weather.name}»${rainbowBonus ? ' (+1 стартовое лекарство)' : ''}. В Саквояже: ${startMedNames} (${startSatchel.length} из 4).`;
+
   return {
     phase: 'playing',
     playerCount,
@@ -124,6 +177,9 @@ export function createInitialGameState(
     activePlayerIndex: 0,
     turnNumber: 1,
     actionsLeft: 2,
+    urgentDashUsedThisTurn: false,
+    urgentDashesUsedTotal: 0,
+    wrongTaskAnswersTotal: 0,
     trouble: balance.troubleStart,
     satchel: startSatchel,
     councilTokens: balance.councilTokensStart,
@@ -141,10 +197,9 @@ export function createInitialGameState(
     bridgeCrossed: false,
     hasTyanitolkay: false,
     cell3HealUsed: false,
-    taskDeckIds: shuffle(
-      TASK_DECK.map((c) => c.id),
-      rng
-    ),
+    gardenFirstHarvestDone: false,
+    blueBonusCollectedCells: [],
+    taskDeckIds: buildPrioritizedTaskQueue(seenTaskIds, rng),
     taskDiscardIds: [],
     mischiefDeckIds: shuffle(
       MISCHIEF_DECK.map((c) => Number(c.id.slice(1))),
@@ -152,8 +207,8 @@ export function createInitialGameState(
     ),
     mischiefDiscardIds: [],
     lastMischief: null,
-    lastEventLog: `Партия началась! Погода: «${weather.name}».`,
-    eventLog: [`Партия началась! Погода: «${weather.name}».`],
+    lastEventLog: startLog,
+    eventLog: [startLog],
     sandboxMode: false,
     statsRecorded: false,
   };
@@ -175,6 +230,13 @@ export function isPierUnlocked(state: GameState): boolean {
   );
 }
 
+export function canSailOffPierTogether(state: GameState): boolean {
+  return (
+    isPierUnlocked(state) &&
+    state.players.every((p) => p.position === 4)
+  );
+}
+
 export function isCheckpointUnlocked(state: GameState, targetCell: number): boolean {
   if (state.sandboxMode) return true;
   if (targetCell >= 5 && !isPierUnlocked(state)) return false;
@@ -183,15 +245,26 @@ export function isCheckpointUnlocked(state: GameState, targetCell: number): bool
   return true;
 }
 
-export function getMaxStepDistance(heroId: HeroId, currentCell: number): number {
-  if (heroId === 'karudo') return 2;
-  if (heroId === 'chichi' && currentCell >= 9 && currentCell <= 15) return 2;
+export function getMaxStepDistance(
+  heroId: HeroId,
+  currentCell: number,
+  weatherTag?: WeatherDef['ruleTag']
+): number {
+  if (heroId === 'karudo') {
+    if (weatherTag === 'wind' && currentCell >= 4 && currentCell <= 8) {
+      return 1;
+    }
+    return 2;
+  }
+  if (heroId === 'chichi' && currentCell >= 11 && currentCell <= 15) {
+    return 2;
+  }
   return 1;
 }
 
 export function getReachableCells(state: GameState, player: PlayerState): number[] {
   const cur = player.position;
-  const maxStep = getMaxStepDistance(player.heroId, cur);
+  const maxStep = getMaxStepDistance(player.heroId, cur, state.weather.ruleTag);
   const candidates = new Set<number>();
 
   for (let delta = -maxStep; delta <= maxStep; delta++) {
@@ -199,11 +272,11 @@ export function getReachableCells(state: GameState, player: PlayerState): number
     const target = cur + delta;
     if (target < 1 || target > 16) continue;
 
-    // Karudo cannot fly OVER a locked STOP checkpoint (cells 4, 10, 11)
-    if (Math.abs(delta) === 2) {
-      const mid = cur + Math.sign(delta);
+    // Never jump forward OVER a locked STOP checkpoint (cells 4, 10, 11)
+    if (delta === 2) {
+      const mid = cur + 1;
       const midCell = BOARD_CELLS[mid - 1];
-      if (midCell?.isCheckpoint && mid !== 16) {
+      if (midCell?.isCheckpoint && !isCheckpointUnlocked(state, mid + 1)) {
         continue;
       }
     }
@@ -229,10 +302,55 @@ export function hasHeroInTeam(state: GameState, heroId: HeroId): boolean {
   return state.players.some((p) => p.heroId === heroId);
 }
 
+export function canUseUrgentDash(state: GameState): boolean {
+  return (
+    state.phase === 'playing' &&
+    state.actionsLeft === 0 &&
+    !state.urgentDashUsedThisTurn &&
+    state.trouble + 1 < state.balance.troubleMax
+  );
+}
+
+export type MischiefZoneKey = 'home' | 'sea' | 'africa';
+
+export function getMischiefZoneByCell(cellId: number): MischiefZoneKey {
+  if (cellId <= 4) return 'home';
+  if (cellId <= 8) return 'sea';
+  return 'africa';
+}
+
+export function getMischiefZoneLabel(zone: MischiefZoneKey): string {
+  if (zone === 'home') return 'Дом (клетки 1–4)';
+  if (zone === 'sea') return 'Море (клетки 5–8)';
+  return 'Замок и Африка (клетки 9–16)';
+}
+
+export function getMischiefZoneText(card: MischiefDef, cellId: number): string {
+  const zone = getMischiefZoneByCell(cellId);
+  return card.zoneTexts?.[zone] ?? card.text;
+}
+
+export function getMischiefShieldHero(state: GameState, card: MischiefDef): string | null {
+  if (card.shieldBy === 'crocodile' && hasHeroInTeam(state, 'crocodile')) {
+    return 'Крокодил';
+  }
+  if (card.shieldBy === 'avva') {
+    const avva = state.players.find((p) => p.heroId === 'avva');
+    if (avva && (!card.shieldHomeOnly || (avva.position >= 1 && avva.position <= 4))) {
+      return 'Собака Авва';
+    }
+  }
+  return null;
+}
+
 export function getHealablePatientsAtCell(
   state: GameState,
   player: PlayerState
-): { patient: PatientDef; canFreeHeal: boolean; hasMeds: boolean }[] {
+): {
+  patient: PatientDef;
+  hasMeds: boolean;
+  canMiracleHeal: boolean;
+}[] {
   const cell = player.position;
   const list: PatientDef[] = [];
 
@@ -244,20 +362,35 @@ export function getHealablePatientsAtCell(
     list.push(...state.africaPatients);
   }
 
-  const canFreeHeal = player.heroId === 'aybolit' && !player.aybolitFreeHealUsed;
+  const aybolitSuperAvailable =
+    player.heroId === 'aybolit' && !player.superUsed;
 
   return list
     .filter((p) => !state.healedPatientIds.includes(p.id))
     .map((patient) => ({
       patient,
-      canFreeHeal,
       hasMeds: patient.isWildcard
         ? state.satchel.length >= 1
         : hasMedicinesForPatient(state.satchel, patient.needs),
+      canMiracleHeal:
+        aybolitSuperAvailable &&
+        (patient.isWildcard
+          ? true
+          : hasAtLeastOneMedicineForPatient(state.satchel, patient.needs)),
     }));
 }
 
-export function hasMedicinesForPatient(satchel: MedicineId[], needs: MedicineId[]): boolean {
+export function hasAtLeastOneMedicineForPatient(
+  satchel: readonly MedicineId[],
+  needs: readonly MedicineId[]
+): boolean {
+  return needs.some((med) => satchel.includes(med));
+}
+
+export function hasMedicinesForPatient(
+  satchel: readonly MedicineId[],
+  needs: readonly MedicineId[]
+): boolean {
   const pool = [...satchel];
   for (const med of needs) {
     const idx = pool.indexOf(med);
@@ -268,16 +401,35 @@ export function hasMedicinesForPatient(satchel: MedicineId[], needs: MedicineId[
 }
 
 export function consumeMedicinesForPatient(
-  satchel: MedicineId[],
-  needs: MedicineId[],
-  wildcardChoice?: MedicineId
+  satchel: readonly MedicineId[],
+  needs: readonly MedicineId[],
+  wildcardChoice?: MedicineId,
+  miracleMinusOne: boolean = false
 ): MedicineId[] {
   const pool = [...satchel];
-  if (needs.length === 0 && wildcardChoice) {
-    const idx = pool.indexOf(wildcardChoice);
-    if (idx !== -1) pool.splice(idx, 1);
+  if (needs.length === 0) {
+    if (miracleMinusOne) {
+      return pool; // 1 any medicine - 1 = free!
+    }
+    if (wildcardChoice) {
+      const idx = pool.indexOf(wildcardChoice);
+      if (idx !== -1) pool.splice(idx, 1);
+    }
     return pool;
   }
+
+  if (miracleMinusOne) {
+    // Consume at most 1 matching medicine (saving 1 medicine!)
+    for (const med of needs) {
+      const idx = pool.indexOf(med);
+      if (idx !== -1) {
+        pool.splice(idx, 1);
+        break;
+      }
+    }
+    return pool;
+  }
+
   for (const med of needs) {
     const idx = pool.indexOf(med);
     if (idx !== -1) pool.splice(idx, 1);
@@ -306,36 +458,34 @@ export function maybeUnlockTyanitolkay(state: GameState): GameState {
   if (!africaDone) return state;
   const anyoneAt15 = state.players.some((p) => p.position === 15);
   if (!anyoneAt15) return state;
+  const msg = 'Все обезьянки здоровы! Команда получила Тянитолкая на 15-й клетке!';
   return {
     ...state,
     hasTyanitolkay: true,
-    lastEventLog: 'Все обезьянки здоровы! Команда получила Тянитолкая!',
-    eventLog: ['Все обезьянки здоровы! Команда получила Тянитолкая!', ...state.eventLog].slice(0, 20),
+    lastEventLog: msg,
+    eventLog: [msg, ...state.eventLog].slice(0, 30),
   };
 }
 
 export function drawNextMischief(
   state: GameState,
   rng: () => number = Math.random
-): { card: MischiefDef; deckIds: number[]; discardIds: number[] } {
+): { card: MischiefDef; deckIds: number[]; discardIds: number[]; reshuffled: boolean } {
   let deckIds = [...state.mischiefDeckIds];
   let discardIds = [...state.mischiefDiscardIds];
+  let reshuffled = false;
   if (deckIds.length === 0) {
-    deckIds = shuffle(
-      MISCHIEF_DECK.map((c) => c.id),
-      rng
-    ).map((_, idx) => idx);
-    // keep stable mapping using index in MISCHIEF_DECK
     deckIds = shuffle(
       MISCHIEF_DECK.map((c) => Number(c.id.slice(1))),
       rng
     );
     discardIds = [];
+    reshuffled = true;
   }
   const nextId = deckIds.shift()!;
-  discardIds.push(nextId);
+  discardIds = [...discardIds, nextId];
   const card = MISCHIEF_DECK.find((m) => m.id === `m${nextId}`) || MISCHIEF_DECK[0];
-  return { card, deckIds, discardIds };
+  return { card, deckIds, discardIds, reshuffled };
 }
 
 export function getMischiefById(numericId: number): MischiefDef {
@@ -356,9 +506,19 @@ export function drawNextTask(
     discardIds = [];
   }
   const nextId = deckIds.shift()!;
-  discardIds.push(nextId);
+  discardIds = [...discardIds, nextId];
   const card = TASK_DECK.find((t) => t.id === nextId) || TASK_DECK[0];
   return { card, deckIds, discardIds };
+}
+
+export function getTaskRewardQuota(state: GameState, cellId: number): number {
+  return cellId === 2 && (!state.gardenFirstHarvestDone || state.weather.ruleTag === 'rain')
+    ? 2
+    : 1;
+}
+
+export function isBlueBonusAvailable(state: GameState, cellId: number): boolean {
+  return [5, 7, 14].includes(cellId) && !state.blueBonusCollectedCells.includes(cellId);
 }
 
 // =======================================================
@@ -383,14 +543,13 @@ export function solveRobinsonClock(color: ButtonColor): {
   minutes: number;
   label: string;
 } {
-  if (color === 'yellow') return { status: 'early', minutes: 10, label: 'Успеем с запасом 10 мин' };
-  if (color === 'blue') return { status: 'late', minutes: 15, label: 'Опоздаем на 15 мин' };
-  if (color === 'green') return { status: 'late', minutes: 5, label: 'Опоздаем на 5 мин' };
-  return { status: 'early', minutes: 15, label: 'Успеем с запасом 15 мин' };
+  if (color === 'yellow') return { status: 'early', minutes: 10, label: 'Успеем с запасом 10 минут' };
+  if (color === 'blue') return { status: 'late', minutes: 15, label: 'Опоздаем на 15 минут' };
+  if (color === 'green') return { status: 'late', minutes: 5, label: 'Опоздаем на 5 минут' };
+  return { status: 'early', minutes: 15, label: 'Успеем с запасом 15 минут' };
 }
 
 export function solveCabinsOrder(trouble: number): string[] {
-  // 1..4 order
   if (trouble % 2 === 0) {
     return ['avva', 'karudo', 'doctor', 'varvara'];
   }
@@ -458,15 +617,16 @@ export function formatTaskPrompt(
         : 'правдивы все 3 шкатулки';
   const clockRule =
     color === 'yellow'
-      ? 'спешат на 15 мин'
+      ? 'спешат на 15 минут'
       : color === 'blue'
-        ? 'отстают на 10 мин'
+        ? 'отстают на 10 минут'
         : color === 'green'
           ? 'идут точно'
-          : 'спешат на 20 мин';
+          : 'спешат на 20 минут';
 
   return card.promptTemplate
     .replaceAll('{N}', String(playerCount))
+    .replaceAll('{CARGO_MAX}', String(playerCount + 3))
     .replaceAll('{TROUBLE}', String(trouble))
     .replaceAll('{PARITY}', parity)
     .replaceAll('{PIG_POS}', trouble % 2 === 0 ? '1-я' : '4-я')
