@@ -388,9 +388,64 @@ body {
   }
 }
 
-/* Print layout for Answer Booklet & Cut-Out Card Sheets */
+/* Print layout for Answer Booklet, Lid Memo & Edge-to-Edge Cut-Out Card Sheets */
 .print-only-sheet {
   display: none;
+}
+
+.print-cut-grid {
+  display: grid;
+  gap: 0;
+  padding-top: 0.5pt;
+  padding-left: 0.5pt;
+  background: #ffffff;
+}
+
+.print-cut-grid--3x3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 86mm;
+}
+
+.print-cut-grid--2x3-tall {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 85mm;
+}
+
+.print-cut-grid--2x4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 64mm;
+}
+
+.print-cut-grid--2x3-short {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 68mm;
+}
+
+.print-cut-cell {
+  border: 0.5pt solid #64748b;
+  border-radius: 0;
+  margin-top: -0.5pt;
+  margin-left: -0.5pt;
+  padding: 3mm;
+  background: #ffffff;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+  box-sizing: border-box;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.print-draw-box-clean {
+  border: 0.75pt dashed #cbd5e1;
+  border-radius: 0;
+  background: #ffffff;
+  width: 100%;
+  flex: 1 1 10mm;
+  min-height: 10mm;
+  margin-bottom: 2mm;
 }
 
 @media print {
@@ -405,6 +460,8 @@ body {
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .kraft-surface,
   .stitched-card,
@@ -421,40 +478,45 @@ body {
   .print-only-sheet {
     display: block !important;
     color: #000000 !important;
+    width: 100%;
   }
-  .print-card-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5mm;
+  .print-sheet {
+    break-after: page;
+    page-break-after: always;
   }
-  .print-card-box {
-    border: 1.2pt solid #111111;
-    border-radius: 3mm;
-    padding: 3.5mm;
-    break-inside: avoid;
-    page-break-inside: avoid;
-    background: #ffffff;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    min-height: 54mm;
+  .print-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
   }
-  .print-draw-box {
-    border: 1pt dashed #555555;
-    border-radius: 2mm;
-    height: 18mm;
-    margin: 2mm 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 7.5pt;
-    color: #666666;
+  .print-sheet-header {
+    font-size: 8.2pt;
+    font-weight: 700;
+    color: #334155;
+    border-bottom: 0.75pt solid #475569;
+    padding-bottom: 1.5mm;
+    margin-bottom: 2mm;
+    line-height: 1.2;
+  }
+  .print-booklet-cols {
+    column-count: 2;
+    column-gap: 5mm;
+    column-rule: 0.5pt solid #cbd5e1;
   }
   .print-answer-row {
-    border-bottom: 0.7pt solid #cccccc;
-    padding: 2mm 0;
+    border-bottom: 0.5pt solid #cbd5e1;
+    padding: 0.85mm 0;
+    font-size: 7.4pt;
+    line-height: 1.17;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .print-lid-memo {
+    border: 0.75pt solid #64748b;
+    padding: 4.5mm;
+    color: #000000;
     break-inside: avoid;
     page-break-inside: avoid;
   }
 }
+
 

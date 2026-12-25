@@ -108,10 +108,12 @@ export type TaskKind =
   | 'queue_order'
   | 'clock_logic'
   | 'cabins_order'
+  | 'birds_order'
+  | 'bandages_math'
+  | 'candy_math'
   | 'swallow_cipher'
   | 'choice'
   | 'number_input'
-  | 'cargo_math'
   | 'sort_ship'
   | 'timer_blitz'
   | 'fix_errors';
@@ -122,7 +124,7 @@ export interface TaskCardDef {
   blockTitle: string;
   title: string;
   kind: TaskKind;
-  promptTemplate: string; // Supports {N}, {TROUBLE}, {COLOR}, {MED_COUNT}
+  promptTemplate: string; // Supports {N}, {TROUBLE}, {COLOR_RU}, {WEATHER_NAME}, etc.
   hint?: string;
   options?: { id: string; label: string }[];
   correctOptionId?: string;
@@ -176,7 +178,6 @@ export interface PlaytestEntry {
   finalTrouble: number;
   troubleMax: number;
   turns: number;
-  urgentDashesUsed: number;
   wrongTaskAnswers: number;
 }
 
@@ -204,14 +205,13 @@ export interface GameState {
   activePlayerIndex: number;
   turnNumber: number;
   actionsLeft: number;
-  urgentDashUsedThisTurn: boolean;
-  urgentDashesUsedTotal: number;
   wrongTaskAnswersTotal: number;
   trouble: number;
   satchel: MedicineId[]; // max 4
   councilTokens: number;
   councilActiveThisTurn: boolean;
   weather: WeatherDef;
+  rotateWeatherEveryRound: boolean;
   homePatients: PatientDef[];
   africaPatients: PatientDef[];
   lionPatient: PatientDef;

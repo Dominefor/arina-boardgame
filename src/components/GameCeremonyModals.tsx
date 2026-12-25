@@ -90,7 +90,10 @@ export function StartCeremonyModal({
                   <h3 className="font-display text-lg font-extrabold text-[#3B2A1A]">
                     {state.weather.name}
                   </h3>
-                  <p className="text-xs text-[#6E553B] mt-1.5 leading-relaxed">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wide text-[#8C5A32] mt-0.5">
+                    {state.rotateWeatherEveryRound ? 'Меняется каждый круг' : '1 Погода на всю игру'}
+                  </p>
+                  <p className="text-xs text-[#6E553B] mt-1 leading-relaxed">
                     {state.weather.effect}
                   </p>
                 </div>
@@ -207,7 +210,7 @@ export function StartCeremonyModal({
                         ? '???'
                         : isSealedEnvelope
                           ? 'ТАЙНИК!'
-                          : `Улика ${i < 1 ? i + 1 : i}`}
+                          : `Подсказка ${i < 1 ? i + 1 : i}`}
                     </p>
                   </div>
                 );
@@ -220,7 +223,7 @@ export function StartCeremonyModal({
                   🔴 1 карта запечатана сургучной печатью в конверте Замка!
                 </p>
                 <p className="text-[11px] text-[#5E462F] mt-0.5">
-                  Остальные 5 карт отправлены в стопку «УЛИКИ» — открывайте их на жёлтых пуговицах.
+                  Остальные 5 карт отправлены в стопку «ПОДСКАЗКИ» — открывайте их на жёлтых пуговицах (3, 8, 9).
                 </p>
               </div>
             ) : (
@@ -570,7 +573,7 @@ export function HeroSuperpowerModal({
                 onClick={() => onBumbaChoice('clue_or_med')}
                 className="btn-primary-craft rounded-xl w-full py-3 text-sm font-extrabold cursor-pointer min-h-[46px]"
               >
-                +1 Жетон Совещания и +1 Улика Тайника
+                +1 Жетон Совещания и +1 Подсказка Поиска ключа
               </button>
             ) : (
               <button
@@ -652,14 +655,14 @@ export function HeroSuperpowerModal({
             {!state.keyStolen && state.clueDeck.length > 0 ? (
               <>
                 <p className="text-xs sm:text-sm text-[#3B2A1A] bg-[#F5ECD7] rounded-2xl p-3 border border-[#DFC9A4]">
-                  Ключ ещё не найден: «Ловкий клюв» может сразу открыть 1 Улику Тайника (или нажмите «Добыть ключ!» на клетке 10 для бесплатной 2-й попытки).
+                  Ключ ещё не найден: «Ловкий клюв» может сразу открыть 1 Подсказку Поиска ключа (или нажмите «Добыть ключ!» на клетке 10 для бесплатной 2-й попытки).
                 </p>
                 <button
                   type="button"
                   onClick={onKarudoClue}
                   className="btn-emerald-craft rounded-xl w-full py-3 text-sm font-extrabold cursor-pointer min-h-[46px]"
                 >
-                  Открыть 1 дополнительную Улику!
+                  Открыть 1 дополнительную Подсказку!
                 </button>
               </>
             ) : (
@@ -707,11 +710,11 @@ export function ClueDiscoveryModal({
       >
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FDF3DF] border border-[#D9A74A] px-3 py-1 text-xs font-extrabold text-[#8C5A32] mb-2">
           <Search className="w-3.5 h-3.5" />
-          <span>{sourceLabel ? `НАЙДЕНА УЛИКА · ${sourceLabel}` : 'НАЙДЕНА УЛИКА!'}</span>
+          <span>{sourceLabel ? `НАЙДЕНА ПОДСКАЗКА · ${sourceLabel}` : 'НАЙДЕНА ПОДСКАЗКА!'}</span>
         </div>
 
         <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#3B2A1A]">
-          🔍 Найдена улика!
+          🔍 Найдена подсказка!
         </h2>
 
         <div className="mt-3 rounded-2xl bg-[#EDE3D1] border-2 border-[#B8986B] p-4 relative overflow-hidden">
@@ -734,7 +737,7 @@ export function ClueDiscoveryModal({
           onClick={onClose}
           className="mt-4 btn-emerald-craft rounded-xl w-full py-3 text-sm font-extrabold cursor-pointer min-h-[46px]"
         >
-          Записали в Блокнот!
+          Записали в Поиск ключа!
         </button>
       </div>
     </div>

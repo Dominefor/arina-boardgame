@@ -10,12 +10,18 @@ interface SetupScreenProps {
   hasSavedGame: boolean;
   savedTurn?: number;
   onContinueSaved: () => void;
-  onStartGame: (names: string[], heroes: HeroId[]) => void;
+  onStartGame: (names: string[], heroes: HeroId[], rotateWeatherEveryRound: boolean) => void;
   onOpenRules: () => void;
   initialCount?: number;
   initialNames?: string[];
   initialHeroes?: HeroId[];
-  onDraftChange?: (count: number, names: string[], heroes: HeroId[]) => void;
+  initialRotateWeather?: boolean;
+  onDraftChange?: (
+    count: number,
+    names: string[],
+    heroes: HeroId[],
+    rotateWeatherEveryRound: boolean
+  ) => void;
 }
 
 export function SetupScreen({
@@ -27,9 +33,13 @@ export function SetupScreen({
   initialCount = 3,
   initialNames,
   initialHeroes,
+  initialRotateWeather = false,
   onDraftChange,
 }: SetupScreenProps) {
   const [playerCount, setPlayerCount] = useState<number>(initialCount);
+  const [rotateWeatherEveryRound, setRotateWeatherEveryRound] = useState<boolean>(
+    Boolean(initialRotateWeather)
+  );
   const [names, setNames] = useState<string[]>(() => {
     if (initialNames && initialNames.length === 5) return initialNames;
     return ['Игрок 1', 'Игрок 2', 'Игрок 3', 'Игрок 4', 'Игрок 5'];
@@ -46,8 +56,8 @@ export function SetupScreen({
   const timerRefs = useRef<number[]>([]);
 
   useEffect(() => {
-    onDraftChange?.(playerCount, names, assignedHeroes);
-  }, [playerCount, names, assignedHeroes, onDraftChange]);
+    onDraftChange?.(playerCount, names, assignedHeroes, rotateWeatherEveryRound);
+  }, [playerCount, names, assignedHeroes, rotateWeatherEveryRound, onDraftChange]);
 
   useEffect(() => {
     return () => {
@@ -131,7 +141,11 @@ export function SetupScreen({
       const activeNames = names
         .slice(0, playerCount)
         .map((n, i) => n.trim() || `Игрок ${i + 1}`);
-      onStartGame(activeNames, assignedHeroes.slice(0, playerCount));
+      onStartGame(
+        activeNames,
+        assignedHeroes.slice(0, playerCount),
+        rotateWeatherEveryRound
+      );
     }, 320);
     timerRefs.current.push(id);
   };
@@ -152,7 +166,7 @@ export function SetupScreen({
               Операция «Малакуча!»: Доктор Айболит спешит на помощь
             </h1>
             <p className="mt-2 text-sm sm:text-base text-[#6E553B] max-w-2xl">
-              Кооперативное приключение по первой части повести К. Чуковского для 2–5 игроков на одном телефоне или планшете. Лечите зверят, собирайте улики и перехитрите Бармалея!
+              Кооперативное приключение по первой части повести К. Чуковского для 2–5 игроков на одном телефоне или планшете. Лечите зверят, собирайте подсказки для поиска ключа и перехитрите Бармалея!
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
               {hasSavedGame && (
@@ -278,7 +292,7 @@ export function SetupScreen({
                 </div>
               </dl>
               <p className="mt-2.5 text-[11px] text-[#F3DCB4]/90">
-                Погода «Радуга» при старте подарит ещё +1 лекарство в Саквояж!
+                Погода «Радуга» при старте подарит ещё +1 лекарство в Саквояж! По умолчанию 1 карта Погоды действует всю партию.
               </p>
             </div>
           </div>
@@ -403,6 +417,36 @@ export function SetupScreen({
             );
           })}
         </div>
+      </section>
+
+      {/* Weather Mode Optional Toggle */}
+      <section className="stitched-card rounded-3xl p-4 sm:p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-base font-extrabold text-[#3B2A1A]">
+            Продвинутый режим: менять Погоду каждый круг
+          </h2>
+          <p className="text-xs text-[#6E553B] mt-0.5">
+            {rotateWeatherEveryRound
+              ? 'Включено: в начале каждого нового круга открывается новая карта Погоды.'
+              : 'Выключено (стандарт): 1 случайная карта Погоды действует всю игру.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={rotateWeatherEveryRound}
+          onClick={() => {
+            playCardFlip();
+            setRotateWeatherEveryRound((v) => !v);
+          }}
+          className={`rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer border-2 transition min-h-[44px] whitespace-nowrap shrink-0 ${
+            rotateWeatherEveryRound
+              ? 'bg-[#3C8D5B] text-[#FFF8EA] border-[#225735] shadow-[0_2px_0_#225735]'
+              : 'bg-[#FFFDF8] text-[#3B2A1A] border-[#C9AE83] hover:bg-[#F5ECD7]'
+          }`}
+        >
+          {rotateWeatherEveryRound ? 'Менять каждый круг: ВКЛ' : 'Стандарт (1 Погода): ВЫКЛ'}
+        </button>
       </section>
 
       {/* Primary Launch Action */}

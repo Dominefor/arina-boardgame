@@ -122,7 +122,8 @@ export function createInitialGameState(
   heroIds: HeroId[],
   rng: () => number = Math.random,
   seenTaskIds: number[] = [],
-  forcedWeather?: WeatherDef
+  forcedWeather?: WeatherDef,
+  rotateWeatherEveryRound: boolean = false
 ): GameState {
   const playerCount = Math.max(2, Math.min(5, playerNames.length));
   const balance = getBalanceConfig(playerCount);
@@ -167,7 +168,7 @@ export function createInitialGameState(
   const clueDeck = hideoutOrder.slice(1);
 
   const startMedNames = startSatchel.map((m) => MEDICINES[m].name).join(', ');
-  const startLog = `Партия началась! Погода: «${weather.name}»${rainbowBonus ? ' (+1 стартовое лекарство)' : ''}. В Саквояже: ${startMedNames} (${startSatchel.length} из 4).`;
+  const startLog = `Партия началась! Погода: «${weather.name}»${rainbowBonus ? ' (+1 стартовое лекарство)' : ''}${rotateWeatherEveryRound ? ' (смена каждый круг)' : ''}. В Саквояже: ${startMedNames} (${startSatchel.length} из 4).`;
 
   return {
     phase: 'playing',
@@ -177,14 +178,13 @@ export function createInitialGameState(
     activePlayerIndex: 0,
     turnNumber: 1,
     actionsLeft: 2,
-    urgentDashUsedThisTurn: false,
-    urgentDashesUsedTotal: 0,
     wrongTaskAnswersTotal: 0,
     trouble: balance.troubleStart,
     satchel: startSatchel,
     councilTokens: balance.councilTokensStart,
     councilActiveThisTurn: false,
     weather,
+    rotateWeatherEveryRound,
     homePatients,
     africaPatients,
     lionPatient: LION_PATIENT,
@@ -212,6 +212,24 @@ export function createInitialGameState(
     sandboxMode: false,
     statsRecorded: false,
   };
+}
+
+export function isGoodWeather(weather: Pick<WeatherDef, 'ruleTag'>): boolean {
+  return weather.ruleTag === 'rainbow' || weather.ruleTag === 'sun';
+}
+
+export function advanceRoundWeather(
+  currentWeather: WeatherDef,
+  rotateWeatherEveryRound: boolean,
+  isNewRoundStart: boolean,
+  rng: () => number = Math.random
+): { weather: WeatherDef; changed: boolean } {
+  if (!rotateWeatherEveryRound || !isNewRoundStart) {
+    return { weather: currentWeather, changed: false };
+  }
+  const candidates = WEATHER_CARDS.filter((w) => w.id !== currentWeather.id);
+  const next = shuffle(candidates, rng)[0] || currentWeather;
+  return { weather: next, changed: next.id !== currentWeather.id };
 }
 
 export function getHomeHealedCount(state: GameState): number {
@@ -302,13 +320,11 @@ export function hasHeroInTeam(state: GameState, heroId: HeroId): boolean {
   return state.players.some((p) => p.heroId === heroId);
 }
 
-export function canUseUrgentDash(state: GameState): boolean {
-  return (
-    state.phase === 'playing' &&
-    state.actionsLeft === 0 &&
-    !state.urgentDashUsedThisTurn &&
-    state.trouble + 1 < state.balance.troubleMax
-  );
+export function getYellowCellClueSource(cellId: number): string {
+  if (cellId === 3) return 'Весть от птиц о привычках Бармалея.';
+  if (cellId === 8) return 'Обрывок пиратской записки на песке.';
+  if (cellId === 9) return 'Разведка Карудо сквозь решётку.';
+  return 'Жёлтая пуговица маршрута.';
 }
 
 export type MischiefZoneKey = 'home' | 'sea' | 'africa';
@@ -511,14 +527,74 @@ export function drawNextTask(
   return { card, deckIds, discardIds };
 }
 
+// Physical one-time bonus on Garden (cell 2): +2 on first harvest, then regular +1
 export function getTaskRewardQuota(state: GameState, cellId: number): number {
-  return cellId === 2 && (!state.gardenFirstHarvestDone || state.weather.ruleTag === 'rain')
-    ? 2
-    : 1;
+  return cellId === 2 && !state.gardenFirstHarvestDone ? 2 : 1;
 }
 
 export function isBlueBonusAvailable(state: GameState, cellId: number): boolean {
   return [5, 7, 14].includes(cellId) && !state.blueBonusCollectedCells.includes(cellId);
+}
+
+// =======================================================
+// Bridge Chain Helper (Pure & Unit Tested!)
+// =======================================================
+
+export interface BridgeChainState {
+  litIndex: number;
+  direction: 1 | -1;
+  sweep: number; // 1..totalSweeps (6 for 2 players = 3 round trips, 1 for 3+ players)
+  totalSweeps: number;
+  completed: boolean;
+}
+
+export function createInitialBridgeState(playerCount: number): BridgeChainState {
+  return {
+    litIndex: 0,
+    direction: 1,
+    sweep: 1,
+    totalSweeps: playerCount === 2 ? 6 : 1,
+    completed: false,
+  };
+}
+
+export function stepBridgeChain(
+  current: BridgeChainState,
+  tappedIndex: number,
+  linksCount: number
+): BridgeChainState {
+  if (current.completed || tappedIndex !== current.litIndex) {
+    return current;
+  }
+
+  if (current.direction === 1) {
+    if (tappedIndex + 1 >= linksCount) {
+      if (current.sweep >= current.totalSweeps) {
+        return { ...current, completed: true };
+      }
+      return {
+        ...current,
+        direction: -1,
+        sweep: current.sweep + 1,
+        litIndex: Math.max(0, linksCount - 2),
+      };
+    }
+    return { ...current, litIndex: tappedIndex + 1 };
+  }
+
+  // Backward sweep (←)
+  if (tappedIndex - 1 < 0) {
+    if (current.sweep >= current.totalSweeps) {
+      return { ...current, completed: true };
+    }
+    return {
+      ...current,
+      direction: 1,
+      sweep: current.sweep + 1,
+      litIndex: Math.min(linksCount - 1, 1),
+    };
+  }
+  return { ...current, litIndex: tappedIndex - 1 };
 }
 
 // =======================================================
@@ -556,36 +632,66 @@ export function solveCabinsOrder(trouble: number): string[] {
   return ['varvara', 'doctor', 'karudo', 'avva'];
 }
 
-export function countRussianVowels(word: string): number {
-  const vowels = new Set(['А', 'Е', 'Ё', 'И', 'О', 'У', 'Ы', 'Э', 'Ю', 'Я']);
+export function solveBandagesMath(playerCount: number, goodWeather: boolean): number {
+  return playerCount * (2 + (goodWeather ? 1 : 2));
+}
+
+export function solveBirdsOrder(trouble: number, goodWeather: boolean): string[] {
+  const even = trouble % 2 === 0;
+  if (even && goodWeather) return ['kika', 'karudo', 'bumba'];
+  if (even && !goodWeather) return ['kika', 'bumba', 'karudo'];
+  if (!even && goodWeather) return ['karudo', 'kika', 'bumba'];
+  return ['bumba', 'kika', 'karudo'];
+}
+
+export function solveCandyShare(trouble: number, playerCount: number): {
+  total: number;
+  perPlayer: number;
+  remainder: number;
+} {
+  const total = trouble <= 4 ? 16 : 11;
+  return {
+    total,
+    perPlayer: Math.floor(total / playerCount),
+    remainder: total % playerCount,
+  };
+}
+
+export function countRussianConsonants(word: string): number {
+  const vowels = new Set(['А', 'Е', 'Ё', 'И', 'О', 'У', 'Ы', 'Э', 'Ю', 'Я', 'Ь', 'Ъ']);
   return word
     .toUpperCase()
     .split('')
-    .filter((ch) => vowels.has(ch)).length;
+    .filter((ch) => /[А-ЯЁ]/.test(ch) && !vowels.has(ch)).length;
 }
 
-export function solveSwallowCipher(trouble: number, playerCount: number): {
+const SWALLOW_WORD_MEANINGS: Record<string, string> = {
+  ЧАКА: 'Спасибо!',
+  КАПУКИ: 'Садитесь, пожалуйста!',
+  АБУЗО: 'Не покинем тебя!',
+  ТКЕЛЛА: 'Танец обезьянок',
+  МАЛАКУЧА: 'Да здравствует доктор Айболит!',
+  КАРАБУКИ: 'Ведь ты лучший наш друг!',
+};
+
+export function solveSwallowCipher(trouble: number): {
   wordIndex: number; // 1..6
   word: string;
-  vowels: number;
+  consonants: number;
+  meaning: string;
 } {
-  let num = trouble + playerCount;
-  while (num > 6) num -= 6;
-  if (num < 1) num = 1;
-  const word = SWALLOW_CIPHER_WORDS[num - 1];
+  const wordIndex = trouble <= 0 ? 1 : trouble > 6 ? ((trouble - 1) % 6) + 1 : trouble;
+  const word = SWALLOW_CIPHER_WORDS[wordIndex - 1];
   return {
-    wordIndex: num,
+    wordIndex,
     word,
-    vowels: countRussianVowels(word),
+    consonants: countRussianConsonants(word),
+    meaning: SWALLOW_WORD_MEANINGS[word] || '',
   };
 }
 
 export function solveCarrotMath(playerCount: number): number {
-  return 13 - 3 * playerCount;
-}
-
-export function solveCargoMath(playerCount: number, medCount: number): number {
-  return Math.max(0, playerCount + 3 - medCount - 2);
+  return Math.max(0, 13 - 3 * playerCount);
 }
 
 export function getColorLabelRu(color: ButtonColor): string {
@@ -606,15 +712,18 @@ export function formatTaskPrompt(
   playerCount: number,
   trouble: number,
   color: ButtonColor,
-  medCount: number
+  weather?: WeatherDef
 ): string {
   const parity = trouble % 2 === 0 ? 'чётное' : 'нечётное';
+  const goodWeather = weather ? isGoodWeather(weather) : true;
+  const weatherClass = goodWeather ? 'Хорошая' : 'Тяжёлая';
+  const weatherName = weather?.name ?? 'Тёплое солнце';
   const truthRule =
     playerCount <= 2
-      ? 'все 3 шкатулки ВРУТ'
+      ? 'все 3 записки ВРУТ'
       : playerCount === 3
-        ? 'правдивы ровно 2 шкатулки'
-        : 'правдивы все 3 шкатулки';
+        ? 'правдивы ровно 2 записки'
+        : 'правдивы все 3 записки';
   const clockRule =
     color === 'yellow'
       ? 'спешат на 15 минут'
@@ -626,16 +735,23 @@ export function formatTaskPrompt(
 
   return card.promptTemplate
     .replaceAll('{N}', String(playerCount))
-    .replaceAll('{CARGO_MAX}', String(playerCount + 3))
     .replaceAll('{TROUBLE}', String(trouble))
     .replaceAll('{PARITY}', parity)
-    .replaceAll('{PIG_POS}', trouble % 2 === 0 ? '1-я' : '4-я')
+    .replaceAll('{PIG_POS}', trouble % 2 === 0 ? '1-й' : '4-й')
     .replaceAll('{AVVA_POS}', trouble % 2 === 0 ? '1' : '4')
+    .replaceAll('{KIKA_POS}', trouble % 2 === 0 ? '1' : '2')
+    .replaceAll('{BUMBA_POS}', goodWeather ? 'правее Карудо' : 'левее Карудо')
     .replaceAll('{TRUTH_RULE}', truthRule)
     .replaceAll('{COLOR_RU}', getColorLabelRu(color))
     .replaceAll('{CLOCK_RULE}', clockRule)
-    .replaceAll('{BOTTLES}', playerCount <= 2 ? '8' : '9')
-    .replaceAll('{MED_COUNT}', String(medCount));
+    .replaceAll('{WEATHER_NAME}', weatherName)
+    .replaceAll('{WEATHER_CLASS}', weatherClass)
+    .replaceAll('{BANDAGE_EXTRA}', goodWeather ? '1 запасной' : '2 запасные')
+    .replaceAll('{CANDY_TOTAL}', trouble <= 4 ? '16' : '11')
+    .replaceAll(
+      '{CIPHER_INSTRUCTION}',
+      goodWeather ? 'переведите это слово!' : 'покажите жестом и выберите число согласных букв!'
+    );
 }
 
 export function getNormalizedInitialMischiefIds(rng: () => number = Math.random): number[] {

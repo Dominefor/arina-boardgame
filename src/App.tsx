@@ -37,9 +37,9 @@ import { DEFAULT_HERO_ORDER, HERO_MAP, HIDEOUTS, MEDICINES } from './game/data';
 import { getCheckpointChecklist } from './game/navigator';
 import {
   addMedicineToSatchel,
+  advanceRoundWeather,
   canCarryAllOnWater,
   canSailOffPierTogether,
-  canUseUrgentDash,
   clampTrouble,
   consumeMedicinesForPatient,
   createInitialGameState,
@@ -48,9 +48,11 @@ import {
   getMischiefById,
   getMischiefShieldHero,
   getTaskRewardQuota,
+  getYellowCellClueSource,
   hasCrocodileProtection,
   hasHeroInTeam,
   isBlueBonusAvailable,
+  isGoodWeather,
   maybeUnlockTyanitolkay,
   removeMedicineFromSatchel,
 } from './game/rules';
@@ -112,7 +114,12 @@ function loadStats(): GameStats {
   }
 }
 
-function loadDraft(): { count: number; names: string[]; heroes: HeroId[] } | null {
+function loadDraft(): {
+  count: number;
+  names: string[];
+  heroes: HeroId[];
+  rotateWeatherEveryRound?: boolean;
+} | null {
   try {
     const raw = localStorage.getItem(STORAGE_DRAFT_SETUP_KEY);
     if (!raw) return null;
@@ -200,6 +207,7 @@ export default function App() {
   const [showTyanitolkayGift, setShowTyanitolkayGift] = useState(false);
   const [turnToast, setTurnToast] = useState<{ playerName: string; heroId: HeroId } | null>(null);
   const [checkpointCell, setCheckpointCell] = useState<4 | 10 | 11 | 16 | null>(null);
+  const [showNewGameConfirm, setShowNewGameConfirm] = useState(false);
 
   // Sync adaptive music mood with Trouble Meter
   useEffect(() => {
@@ -277,13 +285,24 @@ export default function App() {
     musicEngine.setEnabled(next);
   };
 
-  const handleDraftChange = useCallback((count: number, names: string[], heroes: HeroId[]) => {
-    try {
-      localStorage.setItem(STORAGE_DRAFT_SETUP_KEY, JSON.stringify({ count, names, heroes }));
-    } catch {
-      // ignore
-    }
-  }, []);
+  const handleDraftChange = useCallback(
+    (
+      count: number,
+      names: string[],
+      heroes: HeroId[],
+      rotateWeatherEveryRound: boolean
+    ) => {
+      try {
+        localStorage.setItem(
+          STORAGE_DRAFT_SETUP_KEY,
+          JSON.stringify({ count, names, heroes, rotateWeatherEveryRound })
+        );
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
 
   const recordOutcomeStats = useCallback((victory: boolean, state: GameState, finalTrouble: number) => {
     if (state.statsRecorded) return;
@@ -309,7 +328,6 @@ export default function App() {
       finalTrouble,
       troubleMax: state.balance.troubleMax,
       turns: state.turnNumber,
-      urgentDashesUsed: state.urgentDashesUsedTotal,
       wrongTaskAnswers: state.wrongTaskAnswersTotal,
     };
     setPlaytestLog(appendPlaytestEntry(entry));
@@ -346,8 +364,19 @@ export default function App() {
     }
   }, []);
 
-  const handleStartNewGame = (names: string[], heroes: HeroId[]) => {
-    const fresh = createInitialGameState(names, heroes, Math.random, seenTaskIds);
+  const handleStartNewGame = (
+    names: string[],
+    heroes: HeroId[],
+    rotateWeatherEveryRound: boolean = false
+  ) => {
+    const fresh = createInitialGameState(
+      names,
+      heroes,
+      Math.random,
+      seenTaskIds,
+      undefined,
+      rotateWeatherEveryRound
+    );
     setGameState(fresh);
     setSavedGame(fresh);
     setStepMode(false);
@@ -359,6 +388,7 @@ export default function App() {
     setShowBumbaScout(false);
     setCluePopup(null);
     setShowTyanitolkayGift(false);
+    setShowNewGameConfirm(false);
     setShowStartCeremony(true);
     if (musicOn) musicEngine.startFromGesture();
     navigateScreen('play');
@@ -377,7 +407,16 @@ export default function App() {
     setActiveTask(null);
     setActiveMischief(null);
     setShowHeroSuperModal(false);
+    setShowNewGameConfirm(false);
     navigateScreen('setup');
+  };
+
+  const handleRequestNewGameSetup = () => {
+    if (gameState && gameState.phase === 'playing') {
+      setShowNewGameConfirm(true);
+    } else {
+      handleOpenNewGameSetup();
+    }
   };
 
   const handleResetGame = () => {
@@ -460,19 +499,6 @@ export default function App() {
     checkTyanitolkayGift(gameState, updated);
     setGameState(updated);
     setStepMode(false);
-  };
-
-  // Urgent Dash: +1 action for +1 Trouble (once per turn when actionsLeft === 0)
-  const handleUrgentDash = () => {
-    if (!gameState || !canUseUrgentDash(gameState)) return;
-    const base: GameState = {
-      ...gameState,
-      actionsLeft: 1,
-      urgentDashUsedThisTurn: true,
-      urgentDashesUsedTotal: gameState.urgentDashesUsedTotal + 1,
-    };
-    const next = applyTroubleDelta(base, 1, 'Срочный рывок (+1 действие)');
-    setGameState(next);
   };
 
   // Draw Task Card
@@ -679,7 +705,10 @@ export default function App() {
       ...gameState,
       clueDeck: rest,
       revealedClues: nextRevealed,
-      ...appendLog(gameState, `Улика: «${hDef?.name ?? revealed}» — там ключа точно НЕТ!`),
+      ...appendLog(
+        gameState,
+        `Подсказка Поиска ключа: «${hDef?.name ?? revealed}» — там ключа точно НЕТ!`
+      ),
     });
     setActiveTask({
       ...activeTask,
@@ -689,7 +718,7 @@ export default function App() {
     setCluePopup({
       hideoutId: revealed,
       remainingSuspects: Math.max(1, HIDEOUTS.length - nextRevealed.length),
-      sourceLabel: 'Жёлтая пуговица',
+      sourceLabel: getYellowCellClueSource(activeTask.cellId),
     });
   };
 
@@ -791,13 +820,24 @@ export default function App() {
       const nextIdx = (nextState.activePlayerIndex + 1) % nextState.players.length;
       const np = nextState.players[nextIdx];
       nextTurnPlayer = { playerName: np.name, heroId: np.heroId };
+      const weatherStep = advanceRoundWeather(
+        nextState.weather,
+        Boolean(nextState.rotateWeatherEveryRound),
+        nextIdx === 0
+      );
       nextState = {
         ...nextState,
         activePlayerIndex: nextIdx,
         turnNumber: nextState.turnNumber + 1,
         actionsLeft: 2,
-        urgentDashUsedThisTurn: false,
         councilActiveThisTurn: false,
+        weather: weatherStep.weather,
+        ...(weatherStep.changed
+          ? appendLog(
+              nextState,
+              `Новый круг! Погода сменилась на «${weatherStep.weather.name}» (${isGoodWeather(weatherStep.weather) ? 'Хорошая' : 'Тяжёлая'}).`
+            )
+          : {}),
       };
     }
     setGameState(nextState);
@@ -902,7 +942,7 @@ export default function App() {
             {screen !== 'setup' && (
               <button
                 type="button"
-                onClick={handleOpenNewGameSetup}
+                onClick={handleRequestNewGameSetup}
                 aria-label="Новая игра"
                 title="Новая игра и выбор ролей"
                 className="rounded-xl border border-[#B8986B] bg-[#FFF8EA] hover:bg-[#F5EBD6] px-2.5 py-1.5 text-[11px] font-extrabold text-[#3B2A1A] flex items-center gap-1 cursor-pointer min-h-[34px] whitespace-nowrap"
@@ -957,6 +997,7 @@ export default function App() {
             initialCount={initialDraft?.count}
             initialNames={initialDraft?.names}
             initialHeroes={initialDraft?.heroes}
+            initialRotateWeather={initialDraft?.rotateWeatherEveryRound}
             onDraftChange={handleDraftChange}
           />
         )}
@@ -968,7 +1009,6 @@ export default function App() {
             onToggleStepMode={() => setStepMode((s) => !s)}
             onMoveToCell={handleMoveToCell}
             onDrawTask={handleDrawTask}
-            onUrgentDash={handleUrgentDash}
             onSailOffPierTogether={handleSailOffPierTogether}
             onEndTurn={handleEndTurn}
             onUseCouncil={() => {
@@ -1082,7 +1122,7 @@ export default function App() {
             onToggleSound={handleToggleSound}
             musicEnabled={musicOn}
             onToggleMusic={handleToggleMusic}
-            onNewGame={handleOpenNewGameSetup}
+            onNewGame={handleRequestNewGameSetup}
             onResetGame={handleResetGame}
             hasActiveGame={Boolean(gameState || savedGame)}
           />
@@ -1243,7 +1283,7 @@ export default function App() {
                 revealedClues: nextRevealed,
                 ...appendLog(
                   updated,
-                  `Сова Бумба («Вещая мудрость»): +1 Совещание и Улика «${hDef?.name ?? revealed}»!`
+                  `Сова Бумба («Вещая мудрость»): +1 Совещание и Подсказка «${hDef?.name ?? revealed}»!`
                 ),
               };
               setCluePopup({
@@ -1345,7 +1385,7 @@ export default function App() {
               ),
               ...appendLog(
                 gameState,
-                `Попугай Карудо («Ловкий клюв») открыл Улику: «${hDef?.name ?? revealed}»!`
+                `Попугай Карудо («Ловкий клюв») открыл Подсказку: «${hDef?.name ?? revealed}»!`
               ),
             });
             setShowHeroSuperModal(false);
@@ -1418,7 +1458,7 @@ export default function App() {
               ),
               ...appendLog(
                 gameState,
-                `Попугай Карудо («Ловкий клюв») открыл Улику: «${hDef?.name ?? revealed}»!`
+                `Попугай Карудо («Ловкий клюв») открыл Подсказку: «${hDef?.name ?? revealed}»!`
               ),
             });
             setCluePopup({
@@ -1475,6 +1515,7 @@ export default function App() {
       {gameState && showBridgeMinigame && (
         <BridgeMinigameModal
           linksCount={gameState.balance.bridgeLinks}
+          playerCount={gameState.playerCount}
           hasChichi={Boolean(
             gameState.players.find((p) => p.heroId === 'chichi' && !p.superUsed)
           )}
@@ -1577,13 +1618,48 @@ export default function App() {
           onRematch={() => {
             const names = gameState.players.map((p) => p.name);
             const heroes = gameState.players.map((p) => p.heroId);
-            handleStartNewGame(names, heroes);
+            handleStartNewGame(names, heroes, Boolean(gameState.rotateWeatherEveryRound));
           }}
           onBackToSetup={() => {
             setGameState({ ...gameState, phase: 'playing' });
             navigateScreen('setup');
           }}
         />
+      )}
+
+      {/* Accidental New Game confirmation modal during active play */}
+      {showNewGameConfirm && (
+        <div className="fixed inset-0 z-[70] bg-[#2A1D12]/65 flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-new-game-title"
+            className="stitched-card rounded-3xl w-full max-w-sm p-5 text-center animate-card-reveal"
+          >
+            <h2 id="confirm-new-game-title" className="font-display text-lg font-extrabold text-[#3B2A1A]">
+              Выйти к настройке новой игры?
+            </h2>
+            <p className="text-xs text-[#6E553B] mt-1.5 mb-4">
+              Идёт активная партия (ход {gameState?.turnNumber ?? 1}). Вы всегда сможете вернуться кнопкой «Продолжить партию», пока не запустите новую.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 justify-center">
+              <button
+                type="button"
+                onClick={() => setShowNewGameConfirm(false)}
+                className="btn-secondary-craft rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer min-h-[44px]"
+              >
+                Остаться в игре
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenNewGameSetup}
+                className="btn-primary-craft rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer min-h-[44px]"
+              >
+                К выбору ролей
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

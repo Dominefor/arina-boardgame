@@ -18,7 +18,13 @@ import {
   STORM_QUESTIONS,
   SWALLOW_CIPHER_WORDS,
 } from '../game/data';
-import { getMischiefZoneByCell, getMischiefZoneLabel, getMischiefZoneText } from '../game/rules';
+import {
+  createInitialBridgeState,
+  getMischiefZoneByCell,
+  getMischiefZoneLabel,
+  getMischiefZoneText,
+  stepBridgeChain,
+} from '../game/rules';
 import { playCardFlip, playHealChord, playOopsTone, playVictoryFanfare } from '../game/sound';
 import type {
   GameState,
@@ -47,7 +53,7 @@ export function NotebookModal({
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-display text-lg font-extrabold text-[#3B2A1A]">
-            Блокнот Улик · Тайники Бармалея
+            Поиск ключа (Подсказки) · Тайники Бармалея
           </h2>
           <button
             type="button"
@@ -59,7 +65,7 @@ export function NotebookModal({
           </button>
         </div>
         <p className="text-xs text-[#6E553B] mb-3">
-          В одном из 6 тайников спрятан ключ от замка. Улики вычёркивают места, где ключа точно НЕТ.
+          В одном из 6 тайников спрятан ключ от замка. Каждая Подсказка с жёлтой пуговицы (3, 8, 9) убирает 1 неверное место из 6.
         </p>
         <div className="space-y-2">
           {HIDEOUTS.map((h) => {
@@ -116,16 +122,6 @@ export function NotebookModal({
    2. Cheat Sheet Modal ("Твой ход + Словарик")
    ========================================================= */
 export function CheatSheetModal({ onClose }: { onClose: () => void }) {
-  const dictionary = [
-    { word: 'КАПУКИ, КАНУКИ!', meaning: 'Здравствуйте!' },
-    { word: 'ЧАКА!', meaning: 'Спасибо!' },
-    { word: 'ЛАМА, ВОНОЙ, ФИФИ, КУКУ!', meaning: 'Лошадь просит очки' },
-    { word: 'МАЛАКУЧА!', meaning: 'Ура! Слава доктору!' },
-    { word: 'КАРАБУКИ, МАРАБУКИ, БУ!', meaning: 'Клятва слушаться доктора' },
-    { word: 'ТКЕЛЛА', meaning: 'Весёлый танец обезьянок' },
-    { word: 'АБУЗО', meaning: 'Звериное слово (в шифре Ласточки)' },
-  ];
-
   return (
     <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
       <div
@@ -135,7 +131,7 @@ export function CheatSheetModal({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-display text-lg font-extrabold text-[#3B2A1A]">
-            Памятка: Твой ход + Словарик
+            Памятка: Твой ход
           </h2>
           <button
             type="button"
@@ -149,28 +145,14 @@ export function CheatSheetModal({ onClose }: { onClose: () => void }) {
 
         <div className="rounded-2xl bg-[#F5ECD7] border border-[#DFC9A4] p-3 mb-3 space-y-1.5 text-xs text-[#3B2A1A]">
           <p className="font-extrabold text-sm">В свой ход у тебя 2 действия (⚡⚡):</p>
-          <p>• <strong>ШАГ (1 ⚡):</strong> перейди на соседнюю пуговицу. На 3+ игроках можно бесплатно взять 1 попутчика.</p>
-          <p>• <strong>ДЕЛО (1 ⚡):</strong> вытяни карту Задания. За успех возьми лекарство (на Огороде впервые — сразу 2!) или открой Улику на жёлтой пуговице.</p>
+          <p>• <strong>ШАГ (1 ⚡):</strong> перейди на соседнюю пуговицу. По Правилу Попутчика любой игрок (2–5 чел.) может бесплатно взять 1 соседа с той же кнопки.</p>
+          <p>• <strong>ДЕЛО (1 ⚡):</strong> вытяни карту Задания. За успех возьми лекарство (на Огороде впервые — сразу 2 по жетону!) или открой Подсказку на жёлтой пуговице.</p>
           <p>• <strong>ЛЕЧЕНИЕ (0 ⚡):</strong> нажми на пациента в своей зоне, когда собраны нужные лекарства!</p>
-          <p>• <strong>Срочный рывок:</strong> когда действия кончились, 1 раз за ход можно взять +1 действие ценой Беды +1.</p>
+          <p>• <strong>ПОГОДА:</strong> по умолчанию 1 карта Погоды действует всю игру (в продвинутом режиме меняется каждый круг).</p>
         </div>
 
-        <h3 className="font-display text-sm font-extrabold text-[#3B2A1A] mb-2">
-          Словарик звериного языка
-        </h3>
-        <div className="space-y-1.5 mb-3">
-          {dictionary.map((entry) => (
-            <div
-              key={entry.word}
-              className="rounded-xl bg-[#FFFDF8] border border-[#DFC9A4] px-3 py-2 flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="font-extrabold text-[#8C5A32]">{entry.word}</span>
-              <span className="text-[#3B2A1A] text-right">{entry.meaning}</span>
-            </div>
-          ))}
-        </div>
         <p className="text-[11px] text-[#6E553B]">
-          Для Дешифратора Ласточки: {SWALLOW_CIPHER_WORDS.map((w, i) => `${i + 1}.${w}`).join(' · ')}
+          Для шифра Звериного словаря (карта № 20, без перевода): {SWALLOW_CIPHER_WORDS.map((w, i) => `${i + 1}.${w}`).join(' · ')}
         </p>
 
         <button
@@ -600,7 +582,7 @@ export function KeyMinigameModal({
         {stage === 'detective' ? (
           <div>
             <p className="text-xs sm:text-sm text-[#6E553B] mb-3">
-              Выберите подозреваемый тайник (вычеркнутые Уликами уже закрыты):
+              Выберите подозреваемый тайник (места, убранные Подсказками, уже закрыты):
             </p>
             {hasKarudoSuper && state.clueDeck.length > 0 && (
               <button
@@ -611,7 +593,7 @@ export function KeyMinigameModal({
                 }}
                 className="mb-3 w-full rounded-xl bg-[#F2C94C] text-[#3B2A1A] border-2 border-[#8F6A10] px-3 py-2 text-xs font-extrabold cursor-pointer hover:brightness-105"
               >
-                🦜 Суперсила Карудо «Ловкий клюв»: открыть 1 Улику бесплатно (1 раз за игру)
+                🦜 Суперсила Карудо «Ловкий клюв»: открыть 1 Подсказку бесплатно (1 раз за игру)
               </button>
             )}
             <div className="grid grid-cols-2 gap-2">
@@ -716,17 +698,20 @@ export function KeyMinigameModal({
    ========================================================= */
 export function BridgeMinigameModal({
   linksCount,
+  playerCount,
   hasChichi,
   onBridgeDone,
   onClose,
 }: {
   linksCount: number;
+  playerCount: number;
   hasChichi: boolean;
   onBridgeDone: (usedChichiSuper: boolean) => void;
   onClose: () => void;
 }) {
-  const [litIndex, setLitIndex] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(12);
+  const baseTime = playerCount === 2 ? 24 : 12;
+  const [chain, setChain] = useState(() => createInitialBridgeState(playerCount));
+  const [timeLeft, setTimeLeft] = useState(baseTime);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -744,13 +729,13 @@ export function BridgeMinigameModal({
   }, [hasChichi, failed, timeLeft]);
 
   const handleTapMonkey = (idx: number) => {
-    if (idx !== litIndex || failed) return;
+    if (idx !== chain.litIndex || failed || chain.completed) return;
     playCardFlip();
-    if (idx + 1 >= linksCount) {
+    const next = stepBridgeChain(chain, idx, linksCount);
+    setChain(next);
+    if (next.completed) {
       playVictoryFanfare();
       onBridgeDone(false);
-    } else {
-      setLitIndex(idx + 1);
     }
   };
 
@@ -784,19 +769,30 @@ export function BridgeMinigameModal({
           </div>
         ) : (
           <div className="space-y-4">
-            <p className="text-xs sm:text-sm text-[#6E553B]">
-              Быстро нажимайте на светящихся обезьянок слева направо, передавая банан через реку!
-              Осталось: <strong className="tabular-nums">{timeLeft} секунд</strong>
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs sm:text-sm text-[#6E553B]">
+                {chain.totalSweeps > 1
+                  ? 'Для 2 игроков передавайте банан по цепочке туда и обратно 3 раза!'
+                  : 'Быстро нажимайте на светящихся обезьянок слева направо, передавая банан через реку!'}{' '}
+                Осталось: <strong className="tabular-nums">{timeLeft} секунд</strong>
+              </p>
+              <p className="text-xs font-extrabold text-[#8C5A32]">
+                {chain.totalSweeps > 1
+                  ? `Проход ${chain.sweep} из ${chain.totalSweeps} · ${chain.direction === 1 ? 'Слева направо →' : 'Обратно ←'}`
+                  : 'Направление: Слева направо →'}
+              </p>
+            </div>
 
             <div className="flex items-center justify-center gap-2 flex-wrap py-3 px-2 rounded-2xl bg-[#2D6F9E] border-2 border-[#1A4E75]">
               {Array.from({ length: linksCount }, (_, idx) => {
-                const done = idx < litIndex;
-                const active = idx === litIndex;
+                const done =
+                  chain.direction === 1 ? idx < chain.litIndex : idx > chain.litIndex;
+                const active = idx === chain.litIndex;
                 return (
                   <button
                     key={idx}
                     type="button"
+                    aria-label={`Обезьянка ${idx + 1}${active ? ' — передать банан' : ''}`}
                     onClick={() => handleTapMonkey(idx)}
                     className={`w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center transition-all cursor-pointer ${
                       done
@@ -817,8 +813,8 @@ export function BridgeMinigameModal({
                 type="button"
                 onClick={() => {
                   setFailed(false);
-                  setLitIndex(0);
-                  setTimeLeft(12);
+                  setChain(createInitialBridgeState(playerCount));
+                  setTimeLeft(baseTime);
                 }}
                 className="btn-primary-craft rounded-xl px-5 py-2.5 text-sm font-extrabold cursor-pointer"
               >
@@ -993,15 +989,9 @@ export function OutcomeModal({
           </div>
         </div>
 
-        <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
-          <div className="rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2">
-            <span className="text-[#6E553B]">Срочных рывков: </span>
-            <strong className="font-extrabold tabular-nums">{state.urgentDashesUsedTotal}</strong>
-          </div>
-          <div className="rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2">
-            <span className="text-[#6E553B]">Ошибок в заданиях: </span>
-            <strong className="font-extrabold tabular-nums">{state.wrongTaskAnswersTotal}</strong>
-          </div>
+        <div className="mt-2 rounded-xl bg-[#F5ECD7] border border-[#C9AE83] p-2 text-[11px]">
+          <span className="text-[#6E553B]">Ошибок в заданиях: </span>
+          <strong className="font-extrabold tabular-nums">{state.wrongTaskAnswersTotal}</strong>
         </div>
 
         <div className="mt-5 flex flex-col gap-2">

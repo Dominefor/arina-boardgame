@@ -17,11 +17,11 @@ import { BOARD_CELLS, HERO_MAP, MEDICINES } from '../game/data';
 import { getSmartNavigatorHint } from '../game/navigator';
 import {
   canSailOffPierTogether,
-  canUseUrgentDash,
   getAfricaHealedCount,
   getHealablePatientsAtCell,
   getHomeHealedCount,
   getReachableCells,
+  isGoodWeather,
 } from '../game/rules';
 import type { GameState, MedicineId, PatientDef } from '../game/types';
 import { ClothespinToken } from './CraftIcons';
@@ -35,7 +35,6 @@ interface BoardViewProps {
   onToggleStepMode: () => void;
   onMoveToCell: (cellId: number, buddyPlayerId?: number | null) => void;
   onDrawTask: () => void;
-  onUrgentDash: () => void;
   onSailOffPierTogether: () => void;
   onEndTurn: () => void;
   onUseCouncil: () => void;
@@ -64,7 +63,6 @@ export function BoardView({
   onToggleStepMode,
   onMoveToCell,
   onDrawTask,
-  onUrgentDash,
   onSailOffPierTogether,
   onEndTurn,
   onUseCouncil,
@@ -99,14 +97,15 @@ export function BoardView({
     canMiracleHeal: boolean;
   } | null>(null);
   const [discardSlot, setDiscardSlot] = useState<{ idx: number; med: MedicineId } | null>(null);
+  const [confirmEndTurn, setConfirmEndTurn] = useState(false);
   const [healedToast, setHealedToast] = useState<string | null>(null);
 
   const sameCellFriends = state.players.filter(
     (p) => p.id !== activePlayer.id && p.position === activePlayer.position
   );
 
+  // Unified Buddy Rule: all party sizes (2-5 players) may carry 1 neighbor from the same button for free
   const canTakeBuddyPrompt =
-    state.playerCount >= 3 &&
     sameCellFriends.length > 0 &&
     !(activePlayer.heroId === 'crocodile' && activePlayer.position >= 4 && activePlayer.position <= 8);
 
@@ -139,7 +138,6 @@ export function BoardView({
     ? [...state.homePatients, state.lionPatient]
     : [...state.africaPatients, state.lionPatient];
 
-  const showUrgentDash = canUseUrgentDash(state);
   const showSailTogether = canSailOffPierTogether(state);
   const canFinishBlitz =
     state.hasTyanitolkay && state.players.every((p) => p.position === 16);
@@ -314,10 +312,15 @@ export function BoardView({
           <div className="flex flex-wrap items-center gap-1.5">
             <span
               className="rounded-xl bg-[#FFFBF0]/95 border border-[#9C7D53] px-2 py-1 text-[11px] font-extrabold text-[#3B2A1A] flex items-center gap-1 shadow-sm whitespace-nowrap"
-              title={state.weather.effect}
+              title={`${isGoodWeather(state.weather) ? 'Хорошая погода' : 'Тяжёлая погода'}${state.rotateWeatherEveryRound ? ' · меняется каждый круг' : ' · на всю игру'}: ${state.weather.effect}`}
             >
               <span aria-hidden="true">{state.weather.emoji}</span>
               <span className="hidden sm:inline">{state.weather.name}</span>
+              {state.rotateWeatherEveryRound && (
+                <span className="text-[10px] text-[#8C5A32]" aria-label="Меняется каждый круг">
+                  ↻
+                </span>
+              )}
             </span>
 
             <button
@@ -342,7 +345,7 @@ export function BoardView({
               className="rounded-xl bg-[#FFFBF0] text-[#3B2A1A] hover:bg-[#F5EBD6] border border-[#9C7D53] px-2.5 py-1 text-[11px] font-extrabold flex items-center gap-1 whitespace-nowrap min-h-[34px] cursor-pointer shadow-sm"
             >
               <BookOpen className="w-3.5 h-3.5 text-[#8C5A32]" />
-              Улики ({state.revealedClues.length} из 5)
+              Поиск ключа ({state.revealedClues.length} из 5)
             </button>
 
             <button
@@ -501,25 +504,15 @@ export function BoardView({
               ДЕЛО
             </button>
 
-            {showUrgentDash && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingStepCell(null);
-                  onUrgentDash();
-                }}
-                className="rounded-xl bg-[#FDE8D0] text-[#7A340E] border-2 border-[#C86D2E] px-2.5 py-2 text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer min-h-[42px] whitespace-nowrap hover:brightness-95"
-              >
-                <Zap className="w-3.5 h-3.5 text-[#C86D2E]" />
-                Срочный рывок (+1 ⚡ / +1 Беды)
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {
                 setPendingStepCell(null);
-                onEndTurn();
+                if (state.actionsLeft > 0) {
+                  setConfirmEndTurn(true);
+                } else {
+                  onEndTurn();
+                }
               }}
               className={`flex-1 sm:flex-initial rounded-xl px-3.5 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer min-h-[42px] whitespace-nowrap ${
                 state.actionsLeft === 0 ? 'btn-emerald-craft' : 'btn-secondary-craft'
@@ -729,6 +722,45 @@ export function BoardView({
           }}
           onCancel={() => setDiscardSlot(null)}
         />
+      )}
+
+      {/* Confirmation modal when ending turn with remaining actions (prevents accidental PWA taps) */}
+      {confirmEndTurn && (
+        <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-end-turn-title"
+            className="stitched-card rounded-3xl w-full max-w-sm p-5 text-center animate-card-reveal"
+          >
+            <h3 id="confirm-end-turn-title" className="font-display text-lg font-extrabold text-[#3B2A1A]">
+              Осталось {state.actionsLeft}{' '}
+              {state.actionsLeft === 1 ? 'действие' : 'действия'} — точно завершить ход?
+            </h3>
+            <p className="text-xs text-[#6E553B] mt-1.5 mb-4">
+              После завершения хода сразу откроется карта КОЗНИ.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 justify-center">
+              <button
+                type="button"
+                onClick={() => setConfirmEndTurn(false)}
+                className="btn-secondary-craft rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer min-h-[44px]"
+              >
+                Вернуться к ходу
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmEndTurn(false);
+                  onEndTurn();
+                }}
+                className="btn-primary-craft rounded-xl px-4 py-2.5 text-xs font-extrabold cursor-pointer min-h-[44px]"
+              >
+                Да, завершить ход
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Crisp green "Здоров!" stamp toast */}

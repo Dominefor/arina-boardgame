@@ -11,9 +11,13 @@ import { MEDICINE_LIST, MEDICINES, SWALLOW_CIPHER_WORDS } from '../game/data';
 import {
   formatTaskPrompt,
   getHealablePatientsAtCell,
+  getYellowCellClueSource,
   isBlueBonusAvailable,
+  isGoodWeather,
+  solveBandagesMath,
+  solveBirdsOrder,
   solveCabinsOrder,
-  solveCargoMath,
+  solveCandyShare,
   solveCarrotMath,
   solveQueueOrder,
   solveRobinsonClock,
@@ -60,13 +64,16 @@ export function TaskCardModal({
     task.playerCountSnapshot,
     task.troubleSnapshot,
     task.cellColor,
-    state.satchel.length
+    state.weather
   );
 
   // Local puzzle states
   const [selectedQueue, setSelectedQueue] = useState<string[]>([]);
   const [selectedCabins, setSelectedCabins] = useState<string[]>([]);
+  const [selectedBirds, setSelectedBirds] = useState<string[]>([]);
   const [numberAnswer, setNumberAnswer] = useState('');
+  const [candyPerPlayer, setCandyPerPlayer] = useState('');
+  const [candyRemainder, setCandyRemainder] = useState('');
   const [sortMap, setSortMap] = useState<Record<string, 'self' | 'croc' | null>>({});
   const [errorChecks, setErrorChecks] = useState<Record<string, boolean>>({});
   const [timeLeft, setTimeLeft] = useState(card.timerSeconds || 15);
@@ -79,7 +86,10 @@ export function TaskCardModal({
   useEffect(() => {
     setSelectedQueue([]);
     setSelectedCabins([]);
+    setSelectedBirds([]);
     setNumberAnswer('');
+    setCandyPerPlayer('');
+    setCandyRemainder('');
     setSortMap({});
     setErrorChecks({});
     setTimeLeft(card.timerSeconds || 15);
@@ -153,6 +163,21 @@ export function TaskCardModal({
     { id: 'karudo', label: 'Карудо', emoji: '🦜' },
   ];
 
+  const birdItems = [
+    { id: 'kika', label: 'Кика', emoji: '🦆' },
+    { id: 'karudo', label: 'Карудо', emoji: '🦜' },
+    { id: 'bumba', label: 'Бумба', emoji: '🦉' },
+  ];
+
+  const cipherMeanings = [
+    'Спасибо!',
+    'Садитесь, пожалуйста!',
+    'Не покинем тебя!',
+    'Танец обезьянок',
+    'Да здравствует доктор Айболит!',
+    'Ведь ты лучший наш друг!',
+  ];
+
   return (
     <div className="fixed inset-0 z-50 bg-[#2A1D12]/65 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div
@@ -195,15 +220,11 @@ export function TaskCardModal({
           </div>
         )}
 
-        {task.cellId === 2 &&
-          (!state.gardenFirstHarvestDone || state.weather.ruleTag === 'rain') &&
-          !task.answered && (
-            <div className="mt-2.5 rounded-xl bg-[#E6F4EB] border border-[#3C8D5B] px-3 py-2 text-xs font-bold text-[#173A24]">
-              {!state.gardenFirstHarvestDone
-                ? '🥕 Первый урожай Огорода: за успех выберите сразу 2 лекарства в Саквояж!'
-                : '🌧️ Погода «Тропический дождь»: повторный урожай Огорода снова даёт сразу 2 лекарства!'}
-            </div>
-          )}
+        {task.cellId === 2 && !state.gardenFirstHarvestDone && !task.answered && (
+          <div className="mt-2.5 rounded-xl bg-[#E6F4EB] border border-[#3C8D5B] px-3 py-2 text-xs font-bold text-[#173A24]">
+            🥕 Жетон Огорода «Урожай +2»: первый успешный сбор здесь принесёт сразу 2 лекарства в Саквояж!
+          </div>
+        )}
 
         {task.aybolitRetryHint && !task.answered && (
           <div className="mt-2.5 rounded-xl bg-[#FDF3DF] border-2 border-[#D9A74A] px-3 py-2 text-xs font-extrabold text-[#5C3A14]">
@@ -397,7 +418,74 @@ export function TaskCardModal({
               </div>
             )}
 
-            {/* 5. Swallow Cipher */}
+            {/* 4b. Birds on fence order */}
+            {card.kind === 'birds_order' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                  {[0, 1, 2].map((slot) => {
+                    const bid = selectedBirds[slot];
+                    const item = birdItems.find((b) => b.id === bid);
+                    return (
+                      <div
+                        key={slot}
+                        className="rounded-xl border-2 border-dashed border-[#C9AE83] bg-[#FFFDF8] p-2 text-center min-h-[68px] flex flex-col items-center justify-center"
+                      >
+                        <span className="text-[10px] font-bold text-[#8C5A32]">Жердь № {slot + 1}</span>
+                        {item ? (
+                          <span className="text-xs font-extrabold mt-0.5">
+                            {item.emoji} {item.label}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[#B59B78]">—</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {birdItems.map((b) => {
+                    const used = selectedBirds.includes(b.id);
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        disabled={used}
+                        onClick={() => setSelectedBirds((prev) => [...prev, b.id])}
+                        className={`btn-secondary-craft rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
+                          used ? 'opacity-40 cursor-not-allowed' : ''
+                        }`}
+                      >
+                        {b.emoji} {b.label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBirds([])}
+                    className="text-xs font-bold text-[#8C5A32] underline px-2 cursor-pointer"
+                  >
+                    Сбросить
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={selectedBirds.length < 3}
+                  onClick={() => {
+                    const target = solveBirdsOrder(
+                      task.troubleSnapshot,
+                      isGoodWeather(state.weather)
+                    );
+                    const ok = target.every((v, i) => selectedBirds[i] === v);
+                    finishAnswer(ok);
+                  }}
+                  className="btn-primary-craft rounded-xl px-5 py-2.5 text-sm font-extrabold cursor-pointer w-full"
+                >
+                  Проверить птиц
+                </button>
+              </div>
+            )}
+
+            {/* 5. Swallow Cipher (Card #20 — untranslated word list; Good weather = meaning, Heavy = consonants) */}
             {card.kind === 'swallow_cipher' && (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-xs font-bold">
@@ -410,27 +498,49 @@ export function TaskCardModal({
                     </div>
                   ))}
                 </div>
-                <p className="text-xs text-[#6E553B] font-semibold">
-                  Выберите количество гласных букв в нужном слове:
-                </p>
-                <div className="grid grid-cols-4 gap-2">
-                  {[2, 3, 4, 5].map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      onClick={() => {
-                        const solved = solveSwallowCipher(
-                          task.troubleSnapshot,
-                          task.playerCountSnapshot
-                        );
-                        finishAnswer(cnt === solved.vowels);
-                      }}
-                      className="btn-secondary-craft rounded-xl py-3 text-base font-extrabold cursor-pointer tabular-nums"
-                    >
-                      {cnt}
-                    </button>
-                  ))}
-                </div>
+                {isGoodWeather(state.weather) ? (
+                  <>
+                    <p className="text-xs text-[#6E553B] font-semibold">
+                      Хорошая погода — выберите верный перевод нужного слова:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {cipherMeanings.map((meaning) => (
+                        <button
+                          key={meaning}
+                          type="button"
+                          onClick={() => {
+                            const solved = solveSwallowCipher(task.troubleSnapshot);
+                            finishAnswer(meaning === solved.meaning);
+                          }}
+                          className="btn-secondary-craft rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-left cursor-pointer"
+                        >
+                          {meaning}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-[#6E553B] font-semibold">
+                      Тяжёлая погода — покажите слово жестом и выберите количество согласных букв:
+                    </p>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[2, 3, 4, 5].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => {
+                            const solved = solveSwallowCipher(task.troubleSnapshot);
+                            finishAnswer(cnt === solved.consonants);
+                          }}
+                          className="btn-secondary-craft rounded-xl py-3 text-base font-extrabold cursor-pointer tabular-nums"
+                        >
+                          {cnt}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -455,8 +565,8 @@ export function TaskCardModal({
               </div>
             )}
 
-            {/* 7. Carrot / Cargo / Fixed Number Input */}
-            {(card.kind === 'number_input' || card.kind === 'cargo_math') && (
+            {/* 7. Carrot / Bandages / Fixed Number Input */}
+            {(card.kind === 'number_input' || card.kind === 'bandages_math') && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -464,9 +574,12 @@ export function TaskCardModal({
                   const expected =
                     card.correctNumber !== undefined
                       ? card.correctNumber
-                      : card.kind === 'number_input'
-                        ? solveCarrotMath(task.playerCountSnapshot)
-                        : solveCargoMath(task.playerCountSnapshot, state.satchel.length);
+                      : card.kind === 'bandages_math'
+                        ? solveBandagesMath(
+                            task.playerCountSnapshot,
+                            isGoodWeather(state.weather)
+                          )
+                        : solveCarrotMath(task.playerCountSnapshot);
                   finishAnswer(Number.isFinite(val) && val === expected);
                 }}
                 className="flex flex-col sm:flex-row gap-2"
@@ -485,6 +598,61 @@ export function TaskCardModal({
                   className="btn-primary-craft rounded-xl px-6 py-3 text-sm font-extrabold cursor-pointer min-h-[48px] whitespace-nowrap"
                 >
                   Ответить
+                </button>
+              </form>
+            )}
+
+            {/* 7b. Candy share (per player + remainder to Crocodile) */}
+            {card.kind === 'candy_math' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const pVal = Number(candyPerPlayer.trim());
+                  const rVal = Number(candyRemainder.trim());
+                  const solved = solveCandyShare(
+                    task.troubleSnapshot,
+                    task.playerCountSnapshot
+                  );
+                  finishAnswer(
+                    Number.isFinite(pVal) &&
+                      Number.isFinite(rVal) &&
+                      pVal === solved.perPlayer &&
+                      rVal === solved.remainder
+                  );
+                }}
+                className="space-y-2.5"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="block text-xs font-bold text-[#3B2A1A]">
+                    <span className="block mb-1">Каждому игроку (штук):</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      value={candyPerPlayer}
+                      onChange={(e) => setCandyPerPlayer(e.target.value)}
+                      placeholder="Сколько каждому..."
+                      className="w-full rounded-xl border-2 border-[#C9AE83] bg-[#FFFDF8] px-3 py-2.5 text-base font-extrabold text-[#3B2A1A] min-h-[46px] tabular-nums"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-[#3B2A1A]">
+                    <span className="block mb-1">Останется Крокодилу (штук):</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      required
+                      value={candyRemainder}
+                      onChange={(e) => setCandyRemainder(e.target.value)}
+                      placeholder="Остаток Крокодилу..."
+                      className="w-full rounded-xl border-2 border-[#C9AE83] bg-[#FFFDF8] px-3 py-2.5 text-base font-extrabold text-[#3B2A1A] min-h-[46px] tabular-nums"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  className="btn-primary-craft rounded-xl px-6 py-3 text-sm font-extrabold cursor-pointer min-h-[46px] w-full"
+                >
+                  Проверить деление
                 </button>
               </form>
             )}
@@ -811,17 +979,22 @@ export function TaskCardModal({
 
                 {/* 3. Yellow cell clue / cell 3 heal / post-lock yellow note */}
                 {(canOpenClue || canCell3Heal || (isYellowCell && (state.keyStolen || state.keySolved))) && (
-                  <div className="rounded-2xl bg-[#FDF3DF] border border-[#D9A74A] p-3 flex flex-wrap items-center gap-2">
+                  <div className="rounded-2xl bg-[#FDF3DF] border border-[#D9A74A] p-3 space-y-2">
                     {canOpenClue && (
-                      <button
-                        type="button"
-                        disabled={claimLock}
-                        onClick={() => handleLockedClaim(onClaimClue)}
-                        className="btn-secondary-craft rounded-xl px-3.5 py-2 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Search className="w-3.5 h-3.5 text-[#8C5A32]" />
-                        Открыть 1 Улику Тайника
-                      </button>
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-bold text-[#6E553B]">
+                          🔎 Источник подсказки (клетка {task.cellId}): {getYellowCellClueSource(task.cellId)}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={claimLock}
+                          onClick={() => handleLockedClaim(onClaimClue)}
+                          className="btn-secondary-craft rounded-xl px-3.5 py-2 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Search className="w-3.5 h-3.5 text-[#8C5A32]" />
+                          Открыть 1 Подсказку (Поиск ключа)
+                        </button>
+                      </div>
                     )}
                     {isYellowCell && (state.keyStolen || state.keySolved) && (
                       <p className="text-xs font-bold text-[#6E553B]">

@@ -125,7 +125,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'warn',
       icon: '🔒',
-      text: `Нужен ключ Бармалея! Открывайте Улики на жёлтых клетках (3, 8, 9) или нажмите «Добыть ключ!» (открыто ${state.revealedClues.length} из 5 улик).`,
+      text: `Нужен ключ Бармалея! Открывайте Подсказки на жёлтых клетках (3, 8, 9) или нажмите «Добыть ключ!» (открыто ${state.revealedClues.length} из 5 подсказок).`,
     };
   }
 
@@ -161,7 +161,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
     return {
       tone: 'action',
       icon: '✅',
-      text: 'Действия закончились — нажмите «Конец хода» или используйте «Срочный рывок» (+1 действие за +1 Беды).',
+      text: 'Действия закончились — нажмите «Конец хода», чтобы открыть карту Козни!',
     };
   }
 
@@ -205,7 +205,7 @@ export function getSmartNavigatorHint(state: GameState, player: PlayerState): Na
           ? 'Зона Морской бури! Надёжнее плыть с Крокодилом или шагать дальше к замку Бармалея.'
           : state.keyStolen
             ? 'Замок уже открыт! На жёлтых и синих клетках собирайте лекарства в дорогу.'
-            : 'Двигайтесь к замку Бармалея (клетка 10). На жёлтых клетках (8 и 9) можно добыть Улики тайника!',
+            : 'Двигайтесь к замку Бармалея (клетка 10). На жёлтых клетках (8 и 9) можно добыть Подсказки Поиска ключа!',
     };
   }
 
@@ -297,10 +297,10 @@ export function getCheckpointChecklist(
       items: [
         {
           ok: state.keySolved,
-          label: `Тайник разгадан (открыто ${state.revealedClues.length} из 5 улик)`,
+          label: `Тайник разгадан (открыто ${state.revealedClues.length} из 5 подсказок)`,
           hint: state.keySolved
             ? 'Тайник найден!'
-            : 'Открывайте Улики на жёлтых клетках (3, 8, 9) или угадайте на клетке 10.',
+            : 'Открывайте Подсказки на жёлтых клетках (3, 8, 9) или угадайте на клетке 10.',
         },
         {
           ok: state.keyStolen,

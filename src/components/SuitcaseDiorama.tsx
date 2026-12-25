@@ -489,10 +489,19 @@ export function SuitcaseDiorama({
 
             {/* Interactive Secret Hideout Envelope (ТАЙНИК) — unclipped, high layer */}
             <g
-              transform="translate(534, 8)"
+              transform="translate(532, 8)"
               onClick={onOpenNotebook}
               style={{ cursor: 'pointer' }}
               filter="url(#cardSignShadow)"
+              role="button"
+              tabIndex={0}
+              aria-label="Открыть Поиск ключа и Тайники Бармалея"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenNotebook();
+                }
+              }}
             >
               <rect x="0" y="0" width="90" height="48" rx="6" fill="#D4AA75" stroke="#6E4A27" strokeWidth="2.2" />
               <path d="M0 4 L45 29 L90 4" fill="#E6C394" stroke="#6E4A27" strokeWidth="1.8" />
@@ -503,20 +512,29 @@ export function SuitcaseDiorama({
               </text>
             </g>
 
-            {/* Interactive Clues Card Box (УЛИКИ) — completely visible beside castle */}
+            {/* Interactive Key Search Card Box (ПОДСКАЗКИ) — completely visible beside castle */}
             <g
-              transform="translate(642, 34)"
+              transform="translate(636, 32)"
               onClick={onOpenNotebook}
               style={{ cursor: 'pointer' }}
               filter="url(#cardSignShadow)"
+              role="button"
+              tabIndex={0}
+              aria-label="Поиск ключа: Подсказки"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenNotebook();
+                }
+              }}
             >
-              <rect x="0" y="0" width="72" height="58" rx="6" fill="#C49C6B" stroke="#5E3E1E" strokeWidth="2.2" />
+              <rect x="0" y="0" width="90" height="58" rx="6" fill="#C49C6B" stroke="#5E3E1E" strokeWidth="2.2" />
               {/* Layered white cards peeking out */}
-              <rect x="8" y="4" width="56" height="9" rx="2" fill="#EDE3CE" stroke="#9C7A52" strokeWidth="1" />
-              <rect x="7" y="10" width="58" height="14" rx="2" fill="#FFFBF0" stroke="#9C7A52" strokeWidth="1.1" />
-              <rect x="6" y="22" width="60" height="32" rx="3" fill="#B08454" stroke="#5E3E1E" strokeWidth="1.3" />
-              <text x="36" y="43" textAnchor="middle" fontSize="12" fontWeight="900" fill="#FFF8EA">
-                УЛИКИ
+              <rect x="9" y="4" width="72" height="9" rx="2" fill="#EDE3CE" stroke="#9C7A52" strokeWidth="1" />
+              <rect x="8" y="10" width="74" height="14" rx="2" fill="#FFFBF0" stroke="#9C7A52" strokeWidth="1.1" />
+              <rect x="6" y="22" width="78" height="32" rx="3" fill="#B08454" stroke="#5E3E1E" strokeWidth="1.3" />
+              <text x="45" y="42.5" textAnchor="middle" fontSize="10.8" fontWeight="900" fill="#FFF8EA">
+                ПОДСКАЗКИ
               </text>
             </g>
 
@@ -805,42 +823,67 @@ export function SuitcaseDiorama({
                     {cell.id}
                   </text>
 
-                  {/* Garden +2 badge (first harvest OR Tropical Rain) */}
-                  {cell.id === 2 &&
-                    (!state.gardenFirstHarvestDone || state.weather.ruleTag === 'rain') && (
-                      <g transform="translate(0, 27)" pointerEvents="none">
-                        <rect
-                          x="-23"
-                          y="-8.5"
-                          width="46"
-                          height="17"
-                          rx="8"
-                          fill="#FFFBF0"
-                          stroke="#2F7A49"
-                          strokeWidth="1.6"
-                        />
-                        <text
-                          x="0"
-                          y="3.8"
-                          textAnchor="middle"
-                          fontSize="11"
-                          fontWeight="900"
-                          fill="#1F5432"
-                        >
-                          🥕 +2
-                        </text>
-                      </g>
-                    )}
-
-                  {/* Uncollected Blue cell (+1 Council Token ⭐) */}
-                  {[5, 7, 14].includes(cell.id) && !state.blueBonusCollectedCells.includes(cell.id) && (
-                    <g transform="translate(16, -16)" pointerEvents="none">
-                      <circle cx="0" cy="0" r="8.5" fill="#FBBF24" stroke="#78350F" strokeWidth="1.4" />
-                      <text x="0" y="3.3" textAnchor="middle" fontSize="10">
-                        ⭐
+                  {/* Physical 1-time Garden token "Урожай +2" (disappears after first harvest) */}
+                  {cell.id === 2 && !state.gardenFirstHarvestDone && (
+                    <g transform="translate(0, 27)" pointerEvents="none">
+                      <rect
+                        x="-36"
+                        y="-9"
+                        width="72"
+                        height="18"
+                        rx="9"
+                        fill="#FFFBF0"
+                        stroke="#2F7A49"
+                        strokeWidth="1.6"
+                      />
+                      <text
+                        x="0"
+                        y="3.6"
+                        textAnchor="middle"
+                        fontSize="9.2"
+                        fontWeight="900"
+                        fill="#1F5432"
+                      >
+                        🥕 Урожай +2
                       </text>
                     </g>
                   )}
+
+                  {/* Physical 1-time Blue cell star token "⭐ +1 Совещание" (disappears once collected) */}
+                  {[5, 7, 14].includes(cell.id) &&
+                    !state.blueBonusCollectedCells.includes(cell.id) && (
+                      <g
+                        transform={
+                          cell.id === 7
+                            ? 'translate(-12, 27)'
+                            : cell.id === 14
+                              ? 'translate(-26, 27)'
+                              : 'translate(0, 27)'
+                        }
+                        pointerEvents="none"
+                      >
+                        <rect
+                          x="-43"
+                          y="-9"
+                          width="86"
+                          height="18"
+                          rx="9"
+                          fill="#FEF3C7"
+                          stroke="#92400E"
+                          strokeWidth="1.5"
+                        />
+                        <text
+                          x="0"
+                          y="3.4"
+                          textAnchor="middle"
+                          fontSize="8.5"
+                          fontWeight="900"
+                          fill="#78350F"
+                        >
+                          ⭐ +1 Совещание
+                        </text>
+                      </g>
+                    )}
                 </g>
               );
             })}
